@@ -290,7 +290,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sp = sub.add_parser("mark", help="record your verdict; fed back to the classifier as calibration")
     sp.add_argument("job_id")
-    sp.add_argument("label", choices=["applied", "interested", "not_interested", "irrelevant"])
+    sp.add_argument("label", choices=["applied", "interested", "considering", "not_interested", "irrelevant"])
     sp.add_argument("--note")
     sp.set_defaults(fn=cmd_mark)
 

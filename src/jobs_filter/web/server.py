@@ -36,7 +36,7 @@ LINKEDIN_HOST = "www.linkedin.com"
 
 class LabelBody(BaseModel):
     id: str
-    label: Literal["applied", "interested", "not_interested", "irrelevant"] | None
+    label: Literal["applied", "interested", "considering", "not_interested", "irrelevant"] | None
     note: str | None = None
 
 

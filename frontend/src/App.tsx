@@ -1,5 +1,5 @@
 // Triage screen: queue on the left, posting on the right (a bottom sheet on phones), status and
-// Fetch / Rank on top. Keyboard on desktop: j/k move, a/i/x/r mark, n note, o open the posting.
+// Fetch / Rank on top. Keyboard on desktop: j/k move, q/w/e/r/t mark, n note, o open the posting.
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DownloadCloudIcon, FileUserIcon, InboxIcon, MoonIcon, SparklesIcon, SunIcon, TriangleAlertIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'

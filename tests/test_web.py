@@ -290,3 +290,11 @@ def test_ui_launchd_job_starts_at_login_and_stays_up():
     assert d["Label"] == "com.jobsfilter.ui" and d["RunAtLoad"] and d["KeepAlive"]
     assert d["ProgramArguments"][-2:] == ["jobs-filter", "ui"]  # default bind: 127.0.0.1:18780
     assert d["StandardOutPath"] == "/repo/data/ui.log" and d["EnvironmentVariables"]["PATH"] == "/bin"
+
+
+def test_considering_is_a_label_and_a_view(env):
+    _, client = env
+    assert client.post("/api/label", json={"id": "mcf:0", "label": "considering"}).status_code == 200
+    assert [r["id"] for r in client.get("/api/postings?label=considering&fit=strong,maybe,no").json()] == ["mcf:0"]
+    assert client.get("/api/posting", params={"id": "mcf:0"}).json()["can_draft"] is False
+    assert client.post("/api/label", json={"id": "mcf:0", "label": "maybe"}).status_code == 422

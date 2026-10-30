@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     status        TEXT NOT NULL,             -- pending_detail | new | filtered | duplicate | classified
     status_reason TEXT,
     duplicate_of  TEXT,
-    user_label    TEXT,                      -- applied | interested | not_interested ...
+    user_label    TEXT,                      -- applied | interested | considering | not_interested | irrelevant
     user_note     TEXT,
     first_seen    TEXT NOT NULL,
     last_seen     TEXT NOT NULL

@@ -1,7 +1,7 @@
 // Shapes returned by the jobs-filter API (src/jobs_filter/web/server.py).
 
 export type Fit = 'strong' | 'maybe' | 'weak' | 'no'
-export type Label = 'applied' | 'interested' | 'not_interested' | 'irrelevant'
+export type Label = 'applied' | 'interested' | 'considering' | 'not_interested' | 'irrelevant'
 export type Remote = 'not_remote' | 'eligible' | 'not_eligible' | 'unclear'
 
 export type Posting = {
@@ -46,11 +46,13 @@ export const FIT_TONE: Record<Fit, string> = {
   weak: 'bg-muted text-muted-foreground', no: 'bg-muted text-muted-foreground/70',
 }
 
+// Best to worst, on the top-left row of the keyboard.
 export const LABELS: { value: Label; text: string; key: string }[] = [
-  { value: 'applied', text: 'Applied', key: 'a' },
-  { value: 'interested', text: 'Interested', key: 'i' },
-  { value: 'not_interested', text: 'Not interested', key: 'x' },
-  { value: 'irrelevant', text: 'Irrelevant', key: 'r' },
+  { value: 'applied', text: 'Applied', key: 'q' },
+  { value: 'interested', text: 'Interested', key: 'w' },
+  { value: 'considering', text: 'Considering', key: 'e' },
+  { value: 'not_interested', text: 'Not interested', key: 'r' },
+  { value: 'irrelevant', text: 'Irrelevant', key: 't' },
 ]
 export const LABEL_TEXT: Record<Label, string> = Object.fromEntries(LABELS.map(l => [l.value, l.text])) as Record<Label, string>
 
@@ -70,7 +72,7 @@ export const REMOTE = [
 export const VIEWS = [
   { value: 'unmarked', text: 'To triage' }, { value: 'all', text: 'Everything' },
   { value: 'applied', text: 'Applied' }, { value: 'interested', text: 'Interested' },
-  { value: 'not_interested', text: 'Not interested' }, { value: 'irrelevant', text: 'Irrelevant' },
+  { value: 'considering', text: 'Considering' }, { value: 'not_interested', text: 'Not interested' }, { value: 'irrelevant', text: 'Irrelevant' },
 ]
 export const ROLE_TEXT: Record<string, string> = {
   ai_engineering: 'AI engineering', internal_tooling_platform: 'Internal tooling', software_engineering: 'Software',

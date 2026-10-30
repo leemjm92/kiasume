@@ -29,7 +29,7 @@ export function MarkBar({ d, onMarked, sticky }: { d: PostingDetail; onMarked: (
 
   return (
     <section className={cn('flex flex-col gap-2', sticky && 'sticky bottom-0 z-10 -mx-5 border-t bg-background/95 px-5 pb-[max(env(safe-area-inset-bottom),12px)] pt-3 backdrop-blur')}>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
         {LABELS.map(l => (
           <Button key={l.value} variant={d.user_label === l.value ? 'default' : 'outline'} disabled={saving}
             onClick={() => void choose(l.value)} className={cn(sticky ? 'h-12 text-base' : 'h-9')}

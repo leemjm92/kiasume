@@ -92,7 +92,9 @@ def build_system_prompt(profile: str, examples: list[sqlite3.Row]) -> str:
     if examples:
         lines = [f"- {r['title']} @ {r['company'] or '?'}: {r['user_label']}"
                  + (f" ({r['user_note']})" if r["user_note"] else "") for r in examples]
-        ex = "\nThe candidate's own verdicts on past postings (use them to calibrate):\n" + "\n".join(lines) + "\n"
+        ex = ("\nThe candidate's own verdicts on past postings, best to worst: applied, interested, "
+              "considering (undecided, kept as an option), not_interested, irrelevant. Use them to calibrate:\n"
+              + "\n".join(lines) + "\n")
     return SYSTEM_TEMPLATE.format(profile=profile.strip(), examples=ex)
 
 

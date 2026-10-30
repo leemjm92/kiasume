@@ -64,7 +64,8 @@ function Row({ p, active, onSelect, onMark }: {
         {p.label && (
           <span className={cn('shrink-0 rounded-md px-1.5 py-0.5 text-[0.7rem]',
             p.label === 'applied' ? 'bg-pass/15 text-pass' : p.label === 'interested' ? 'bg-sure/10 text-sure'
-              : 'bg-muted text-muted-foreground')}>
+              : p.label === 'considering' ? 'bg-unsure/15 text-unsure-foreground dark:text-unsure'
+                : 'bg-muted text-muted-foreground')}>
             {LABEL_TEXT[p.label]}
           </span>
         )}
