@@ -6,12 +6,14 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 from .classify import ClassifyError, build_posting_message, build_system_prompt, make_backend, prompt_hash
 from .config import build_client, resolve
 from .filters import Rules
 from .http import HostUnavailable
+from .locks import classify_lock, fetch_lock
 from .models import Job
 from .sources import all_sources
 from .store import Store
@@ -31,7 +33,19 @@ class SourceReport:
     errors: list[str] = field(default_factory=list)
 
 
-def collect(cfg: dict[str, Any], store: Store, only: list[str] | None = None) -> dict[str, SourceReport]:
+Emit = Callable[[dict[str, Any]], None]
+
+
+def collect(cfg: dict[str, Any], store: Store, only: list[str] | None = None,
+            on_event: Emit | None = None, should_stop: Callable[[], bool] | None = None) -> dict[str, SourceReport]:
+    """Collect new postings. `on_event` receives progress dicts (for the web UI); raises
+    LockBusy if another fetch is running."""
+    with fetch_lock(cfg):
+        return _collect(cfg, store, only, on_event or (lambda e: None), should_stop or (lambda: False))
+
+
+def _collect(cfg: dict[str, Any], store: Store, only: list[str] | None, emit: Emit,
+             should_stop: Callable[[], bool]) -> dict[str, SourceReport]:
     reports: dict[str, SourceReport] = {}
     filters_cfg = cfg.get("filters", {})
     with build_client(cfg) as client:
@@ -46,7 +60,10 @@ def collect(cfg: dict[str, Any], store: Store, only: list[str] | None = None) ->
                 continue
             if src_cfg.get("session") and not only:
                 continue  # runs on its own schedule (e.g. `jobs-filter linkedin-session`)
+            if should_stop():
+                break
             rep = reports[name] = SourceReport()
+            emit({"type": "source_start", "source": name})
             min_gap = src_cfg.get("min_hours_between_runs")
             last = store.last_run(name)
             if min_gap and last and datetime.now(UTC) - last < timedelta(hours=min_gap):
@@ -76,8 +93,12 @@ def collect(cfg: dict[str, Any], store: Store, only: list[str] | None = None) ->
                 log.exception("%s listing failed", name)
                 rep.errors.append(f"listing failed: {e}")
 
+            emit({"type": "listed", "source": name, "listed": rep.listed, "candidates": len(candidates)})
             fetched = 0
             for i, job in enumerate(candidates):
+                if should_stop():
+                    rep.deferred += len(candidates) - i
+                    break
                 if job.description is None:
                     # Budget only applies to postings that cost an extra request.
                     if fetched >= budget:
@@ -106,6 +127,10 @@ def collect(cfg: dict[str, Any], store: Store, only: list[str] | None = None) ->
                     continue
                 store.insert(detailed, "new")
                 rep.added += 1
+                if job.description is None or fetched % 5 == 0:
+                    emit({"type": "detail", "source": name, "fetched": fetched, "budget": min(budget, len(candidates)),
+                          "added": rep.added})
+            emit({"type": "source_done", "source": name, **rep.__dict__})
         for host, s in client.stats().items():
             log.info("http %s: %d requests%s", host, s["requests"], f" ({s['tripped']})" if s["tripped"] else "")
             hours = client.policy(host).cooldown_h
@@ -167,7 +192,16 @@ class ClassifyReport:
 
 
 def classify_pending(cfg: dict[str, Any], store: Store, limit: int | None = None, workers: int | None = None,
+                     on_event: Emit | None = None, should_stop: Callable[[], bool] | None = None,
                      **backend_overrides: Any) -> ClassifyReport:
+    """Classify pending postings. Raises LockBusy if another classify run holds the lock."""
+    with classify_lock(cfg):
+        return _classify_pending(cfg, store, limit, workers, on_event or (lambda e: None),
+                                 should_stop or (lambda: False), **backend_overrides)
+
+
+def _classify_pending(cfg: dict[str, Any], store: Store, limit: int | None, workers: int | None, emit: Emit,
+                      should_stop: Callable[[], bool], **backend_overrides: Any) -> ClassifyReport:
     ccfg = cfg.get("classifier", {})
     backend = make_backend(ccfg, **{k: v for k, v in backend_overrides.items() if v})
     profile = Path(resolve(ccfg.get("profile", "profile.md"))).read_text()
@@ -177,18 +211,27 @@ def classify_pending(cfg: dict[str, Any], store: Store, limit: int | None = None
     rep = ClassifyReport()
     workers = workers or ccfg.get("workers", 4)
     log.info("classifying %d postings with %s/%s (%d workers)", len(rows), backend.name, backend.model, workers)
+    emit({"type": "start", "total": len(rows), "model": backend.model})
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {pool.submit(backend.classify, system, build_posting_message(r)): r for r in rows}
         for fut in as_completed(futures):
             row = futures[fut]
+            if should_stop():
+                for f in futures:
+                    f.cancel()  # queued calls are dropped; the few in flight finish and are discarded
+                break
             try:
                 result = fut.result()
             except (ClassifyError, Exception) as e:
                 rep.failed.append(f"{row['id']}: {e}")
+                emit({"type": "failed", "id": row["id"], "error": str(e)[:300]})
                 continue
             # SQLite writes stay on this thread.
             store.save_classification(row["id"], backend.name, backend.model, result, phash)
             rep.done += 1
             log.info("[%d/%d] %-5s %3d  %s @ %s", rep.done, len(rows), result["fit"], result["score"],
                      row["title"], row["company"])
+            emit({"type": "result", "id": row["id"], "title": row["title"], "company": row["company"],
+                  "fit": result["fit"], "score": result["score"], "done": rep.done + len(rep.failed),
+                  "total": len(rows)})
     return rep

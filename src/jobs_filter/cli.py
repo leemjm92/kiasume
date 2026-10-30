@@ -8,6 +8,7 @@ from datetime import date
 from pathlib import Path
 
 from .config import build_client, load_config, resolve
+from .locks import LockBusy
 from .pipeline import classify_pending, collect, refilter
 from .report import render
 from .sources import all_sources
@@ -20,7 +21,11 @@ def _store(cfg: dict) -> Store:
 
 def cmd_fetch(args: argparse.Namespace, cfg: dict) -> int:
     store = _store(cfg)
-    reports = collect(cfg, store, only=args.source)
+    try:
+        reports = collect(cfg, store, only=args.source)
+    except LockBusy as e:
+        print(e)
+        return 1
     for name, r in reports.items():
         print(f"{name:12} listed={r.listed} known={r.known} filtered={r.filtered} dup={r.duplicates} "
               f"closed={r.closed} added={r.added} deferred={r.deferred}")
@@ -32,8 +37,12 @@ def cmd_fetch(args: argparse.Namespace, cfg: dict) -> int:
 
 def cmd_classify(args: argparse.Namespace, cfg: dict) -> int:
     store = _store(cfg)
-    rep = classify_pending(cfg, store, limit=args.limit, workers=args.workers,
-                           backend=args.backend, model=args.model, effort=args.effort)
+    try:
+        rep = classify_pending(cfg, store, limit=args.limit, workers=args.workers,
+                               backend=args.backend, model=args.model, effort=args.effort)
+    except LockBusy as e:
+        print(e)
+        return 1
     print(f"classified {rep.done}, failed {len(rep.failed)}")
     for f in rep.failed:
         print("  !", f)
@@ -154,6 +163,25 @@ def cmd_schedule(args: argparse.Namespace, cfg: dict) -> int:
     return 0
 
 
+def cmd_ui(args: argparse.Namespace, cfg: dict) -> int:
+    from .web.server import main as serve
+
+    serve(args.host, args.port, args.token)
+    return 0
+
+
+def cmd_draft(args: argparse.Namespace, cfg: dict) -> int:
+    from .applications import draft_application
+
+    try:
+        out = draft_application(cfg, _store(cfg), args.job_id, force=args.force)
+    except ValueError as e:
+        print(e)
+        return 1
+    print(f"drafts written to {out}")
+    return 0
+
+
 def cmd_mark(args: argparse.Namespace, cfg: dict) -> int:
     ok = _store(cfg).set_label(args.job_id, args.label, args.note)
     print("saved" if ok else f"no job {args.job_id!r}")
@@ -228,6 +256,17 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("schedule", help="install/remove the launchd job that runs linkedin-session")
     sp.add_argument("action", choices=["install", "uninstall", "status"])
     sp.set_defaults(fn=cmd_schedule)
+
+    sp = sub.add_parser("ui", help="web UI for triage, marking, fetch/rank and drafts")
+    sp.add_argument("--host", default="127.0.0.1")
+    sp.add_argument("--port", type=int, default=18780)
+    sp.add_argument("--token", help="required when binding beyond localhost (or set JOBS_FILTER_TOKEN)")
+    sp.set_defaults(fn=cmd_ui)
+
+    sp = sub.add_parser("draft", help="draft resume edits + cover letter for a posting you marked")
+    sp.add_argument("job_id")
+    sp.add_argument("--force", action="store_true", help="draft even if not marked applied/interested")
+    sp.set_defaults(fn=cmd_draft)
 
     sp = sub.add_parser("mark", help="record your verdict; fed back to the classifier as calibration")
     sp.add_argument("job_id")

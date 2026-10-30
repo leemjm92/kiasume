@@ -1,0 +1,289 @@
+"""Local web UI: triage and mark postings, watch the LinkedIn session, run fetch / rank, and
+draft application materials. Serves the React app in frontend/dist and a JSON API under /api.
+
+    uv run jobs-filter ui                 # http://127.0.0.1:18780
+
+Binds to 127.0.0.1 by default. For the phone, put it behind `tailscale serve` (see README);
+binding any other address requires a token (`--token` or JOBS_FILTER_TOKEN).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+from collections.abc import Iterator
+from typing import Any, Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from .. import applications
+from ..config import ROOT, load_config, resolve
+from ..linkedin_session import STATE_KEY, lock_path
+from ..locks import PidLock, classify_lock, fetch_lock, other_processes
+from ..pipeline import classify_pending, collect
+from ..store import Store
+from . import jobs
+
+DIST = ROOT / "frontend" / "dist"
+LINKEDIN_HOST = "www.linkedin.com"
+
+
+class LabelBody(BaseModel):
+    id: str
+    label: Literal["applied", "interested", "not_interested", "irrelevant"] | None
+    note: str | None = None
+
+
+class FetchBody(BaseModel):
+    sources: list[str] | None = None
+
+
+class RankBody(BaseModel):
+    limit: int | None = None
+
+
+class DraftBody(BaseModel):
+    id: str
+    force: bool = False
+
+
+class FileBody(BaseModel):
+    id: str
+    name: str
+    text: str
+
+
+def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> FastAPI:
+    cfg = cfg or load_config()
+    db_path = resolve(cfg["run"].get("db_path", "data/jobs.db"))
+    app = FastAPI(title="jobs-filter")
+
+    if token:
+        @app.middleware("http")
+        async def require_token(request: Request, call_next):
+            if not request.url.path.startswith("/api"):
+                return await call_next(request)
+            given = (request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+                     or request.cookies.get("jf_token") or request.query_params.get("token") or "")
+            if not secrets.compare_digest(given, token):
+                return JSONResponse({"detail": "missing or wrong token; open the page with ?token=..."}, 401)
+            resp = await call_next(request)
+            if request.query_params.get("token"):  # first visit from the phone: remember it
+                resp.set_cookie("jf_token", token, httponly=True, samesite="strict", max_age=90 * 86400)
+            return resp
+
+    def store() -> Iterator[Store]:
+        s = Store(db_path)
+        try:
+            yield s
+        finally:
+            s.close()
+
+    # -- postings -------------------------------------------------------------
+
+    @app.get("/api/postings")
+    def postings(fit: str = "", source: str = "", remote: str = "", label: str = "", unmarked: bool = False,
+                 q: str = "", s: Store = Depends(store)) -> list[dict[str, Any]]:
+        split = lambda v: [x for x in v.split(",") if x]  # noqa: E731
+        out = []
+        for r in s.list_postings(split(fit), split(source), split(remote), unmarked, split(label), q or None):
+            p = json.loads(r["payload"])
+            out.append({
+                "id": r["id"], "source": r["source"], "url": r["url"], "title": r["title"], "company": r["company"],
+                "location": r["location"], "posted_at": r["posted_at"], "first_seen": r["first_seen"],
+                "salary": _salary(r), "fit": r["fit"], "score": r["score"], "role_type": p.get("role_type"),
+                "remote": p.get("remote_eligibility"), "summary": p.get("summary"),
+                "label": r["user_label"], "note": r["user_note"],
+            })
+        return out
+
+    @app.get("/api/posting")
+    def posting(id: str, s: Store = Depends(store)) -> dict[str, Any]:
+        r = s.get(id)
+        if r is None:
+            raise HTTPException(404, f"no posting {id}")
+        d = dict(r)
+        d["meta"] = json.loads(d["meta"] or "{}")
+        d["payload"] = json.loads(d["payload"]) if d.get("payload") else None
+        d["salary"] = _salary(r)
+        d["also_posted_at"] = s.alt_urls(id)
+        d["application"] = sorted(applications.list_files(cfg, id))
+        d["can_draft"] = r["user_label"] in applications.ELIGIBLE_LABELS
+        return d
+
+    @app.post("/api/label")
+    def label(body: LabelBody, s: Store = Depends(store)) -> dict[str, Any]:
+        if not s.set_label(body.id, body.label, body.note or None):
+            raise HTTPException(404, f"no posting {body.id}")
+        return {"id": body.id, "label": body.label, "note": body.note}
+
+    @app.get("/api/facets")
+    def facets(s: Store = Depends(store)) -> dict[str, Any]:
+        return s.facets()
+
+    # -- status -----------------------------------------------------------------
+
+    @app.get("/api/status")
+    def status(s: Store = Depends(store)) -> dict[str, Any]:
+        counts = s.counts()
+        cooldown = s.active_cooldowns().get(LINKEDIN_HOST)
+        session_pid = PidLock(lock_path(cfg), "linkedin session").holder()
+        log_file = lock_path(cfg).parent / "linkedin-session.log"
+        tail = log_file.read_text().strip().splitlines()[-4:] if log_file.exists() else []
+        return {
+            "counts": counts,
+            "pending": counts.get("new", 0),
+            "last_runs": s.source_runs(),
+            "linkedin": {
+                "enabled": bool(cfg["sources"].get("linkedin", {}).get("enabled")),
+                "state": s.get_state(STATE_KEY) or {},
+                "queue": len(s.rows_with_status("pending_detail", source="linkedin")),
+                "running_pid": session_pid,
+                "cooldown": {"until": cooldown[0], "reason": cooldown[1]} if cooldown else None,
+                "log_tail": tail,
+            },
+            "fetch": _busy("fetch", fetch_lock(cfg), r"jobs-filter (fetch|run)\b"),
+            "classify": _busy("rank", classify_lock(cfg), r"jobs-filter (classify|run)\b"),
+        }
+
+    # -- jobs: fetch / rank / draft ---------------------------------------------------
+
+    @app.post("/api/fetch")
+    def fetch(body: FetchBody) -> dict[str, Any]:
+        _refuse_if_busy("fetch", fetch_lock(cfg), r"jobs-filter (fetch|run)\b")
+        enabled = [n for n, c in cfg["sources"].items() if c.get("enabled") and not c.get("session")]
+        names = body.sources or enabled
+
+        def run(job: jobs.Job) -> Any:
+            job.total = len(names)
+            st = Store(db_path)
+            finished = 0
+
+            def emit(e: dict[str, Any]) -> None:
+                nonlocal finished
+                if e["type"] == "source_done":
+                    finished += 1
+                job.emit({**e, "done": finished, "total": len(names)})
+
+            try:
+                reports = collect(cfg, st, only=body.sources, on_event=emit, should_stop=job.cancelled)
+            finally:
+                st.close()
+            return {k: v.__dict__ for k, v in reports.items()}
+
+        return jobs.start_job("fetch", run, meta={"sources": names}).snapshot(include_items=False)
+
+    @app.post("/api/rank")
+    def rank(body: RankBody) -> dict[str, Any]:
+        _refuse_if_busy("rank", classify_lock(cfg), r"jobs-filter (classify|run)\b")
+
+        def run(job: jobs.Job) -> Any:
+            st = Store(db_path)
+            try:
+                rep = classify_pending(cfg, st, limit=body.limit, on_event=job.emit, should_stop=job.cancelled)
+            finally:
+                st.close()
+            return {"done": rep.done, "failed": rep.failed}
+
+        return jobs.start_job("rank", run, meta={"limit": body.limit}).snapshot(include_items=False)
+
+    @app.post("/api/draft")
+    def draft(body: DraftBody, s: Store = Depends(store)) -> dict[str, Any]:
+        if (existing := jobs.running("draft", body.id)) is not None:
+            return existing.snapshot(include_items=False)
+        r = s.get(body.id)
+        if r is None:
+            raise HTTPException(404, f"no posting {body.id}")
+        if not body.force and r["user_label"] not in applications.ELIGIBLE_LABELS:
+            raise HTTPException(409, "mark the posting applied or interested before drafting")
+
+        def run(job: jobs.Job) -> Any:
+            job.emit({"type": "start", "done": 0, "total": 1,
+                      "model": cfg.get("applications", {}).get("model", "claude-opus-5-5")})
+            st = Store(db_path)
+            try:
+                out = applications.draft_application(cfg, st, body.id, force=body.force)
+            finally:
+                st.close()
+            job.emit({"type": "drafted", "done": 1, "total": 1, "files": sorted(applications.list_files(cfg, body.id))})
+            return str(out)
+
+        return jobs.start_job("draft", run, meta={"key": body.id}).snapshot(include_items=False)
+
+    # -- application files ---------------------------------------------------------
+
+    @app.get("/api/application")
+    def application(id: str) -> dict[str, str]:
+        return applications.list_files(cfg, id)
+
+    @app.post("/api/application/save")
+    def save(body: FileBody) -> dict[str, Any]:
+        try:
+            applications.save_file(cfg, body.id, body.name, body.text)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"saved": body.name}
+
+    @app.get("/api/application/download")
+    def download(id: str, name: str) -> Response:
+        files = applications.list_files(cfg, id)
+        if name not in files:
+            raise HTTPException(404, f"no {name} for {id}")
+        return PlainTextResponse(files[name], media_type="text/markdown",
+                                 headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    app.include_router(jobs.router, prefix="/api/jobs")
+
+    # -- the React app ----------------------------------------------------------------
+
+    if DIST.exists():
+        app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
+
+        @app.get("/{path:path}", include_in_schema=False)
+        def spa(path: str) -> FileResponse:
+            f = DIST / path
+            return FileResponse(f if path and f.is_file() and DIST in f.resolve().parents else DIST / "index.html")
+    else:
+        @app.get("/", include_in_schema=False)
+        def no_build() -> PlainTextResponse:
+            return PlainTextResponse("Frontend not built. Run: (cd frontend && npm install && npm run build)")
+
+    return app
+
+
+def _salary(r: Any) -> str | None:
+    if not r["salary_max"]:
+        return None
+    low = f"{r['salary_min']:,.0f}" if r["salary_min"] else "?"
+    return f"{low}-{r['salary_max']:,.0f}{'/mo' if r['salary_period'] == 'monthly' else ''}"
+
+
+def _busy(kind: str, lock: PidLock, pattern: str) -> dict[str, Any]:
+    job = jobs.running(kind)
+    pid = lock.holder()
+    others = [] if job or pid else other_processes(pattern)
+    return {"running": bool(job or pid or others), "job_id": job.id if job else None,
+            "pid": pid or (others[0] if others else None),
+            "where": "ui" if job else ("cli" if pid or others else None)}
+
+
+def _refuse_if_busy(kind: str, lock: PidLock, pattern: str) -> None:
+    b = _busy(kind, lock, pattern)
+    if b["running"]:
+        where = "in this UI" if b["where"] == "ui" else f"from the command line (pid {b['pid']})"
+        raise HTTPException(409, f"{kind} is already running {where}; wait for it to finish")
+
+
+def main(host: str, port: int, token: str | None) -> None:
+    import uvicorn
+
+    token = token or os.environ.get("JOBS_FILTER_TOKEN")
+    if host not in ("127.0.0.1", "localhost", "::1") and not token:
+        raise SystemExit("binding beyond localhost needs a token: --token or JOBS_FILTER_TOKEN "
+                         "(or keep 127.0.0.1 and use `tailscale serve`)")
+    uvicorn.run(create_app(token=token), host=host, port=port, log_level="info")
+

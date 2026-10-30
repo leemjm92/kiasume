@@ -75,6 +75,14 @@ class Store:
         self.db = sqlite3.connect(path, timeout=30)  # LinkedIn session and classify can overlap
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        self._add_column("jobs", "user_label_at", "TEXT")
+
+    def _add_column(self, table: str, column: str, decl: str) -> None:
+        """Additive migrations: older databases simply gain the column."""
+        cols = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
+        if column not in cols:
+            self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+            self.db.commit()
 
     def close(self) -> None:
         self.db.close()
@@ -131,9 +139,10 @@ class Store:
             sql += f" LIMIT {int(limit)}"
         return list(self.db.execute(sql))
 
-    def set_label(self, job_id: str, label: str, note: str | None) -> bool:
+    def set_label(self, job_id: str, label: str | None, note: str | None) -> bool:
         cur = self.db.execute(
-            "UPDATE jobs SET user_label = ?, user_note = ? WHERE id = ?", (label, note, job_id)
+            "UPDATE jobs SET user_label = ?, user_note = ?, user_label_at = ? WHERE id = ?",
+            (label, note, now_iso() if label else None, job_id),
         )
         self.db.commit()
         return cur.rowcount > 0
@@ -229,6 +238,57 @@ class Store:
     def delete(self, job_ids: list[str]) -> None:
         self.db.executemany("DELETE FROM jobs WHERE id = ?", [(i,) for i in job_ids])
         self.db.commit()
+
+    # -- web UI -------------------------------------------------------------
+
+    SOURCE_FAMILIES = {"ats": ("greenhouse", "lever", "ashby")}
+
+    def list_postings(self, fits: list[str] | None = None, sources: list[str] | None = None,
+                      remote: list[str] | None = None, unmarked: bool = False, labels: list[str] | None = None,
+                      query: str | None = None, limit: int = 2000) -> list[sqlite3.Row]:
+        where, args = [], []
+        if fits:
+            where.append(f"c.fit IN ({','.join('?' * len(fits))})")
+            args += fits
+        if sources:
+            expanded = [x for s in sources for x in self.SOURCE_FAMILIES.get(s, (s,))]
+            where.append(f"j.source IN ({','.join('?' * len(expanded))})")
+            args += expanded
+        if remote:
+            # Verdicts made before remote_eligibility existed count as not remote.
+            where.append(f"COALESCE(json_extract(c.payload, '$.remote_eligibility'), 'not_remote') "
+                         f"IN ({','.join('?' * len(remote))})")
+            args += remote
+        if unmarked:
+            where.append("j.user_label IS NULL")
+        if labels:
+            where.append(f"j.user_label IN ({','.join('?' * len(labels))})")
+            args += labels
+        if query:
+            where.append("(j.title LIKE ? OR j.company LIKE ?)")
+            args += [f"%{query}%", f"%{query}%"]
+        sql = ("SELECT j.id, j.source, j.url, j.title, j.company, j.location, j.posted_at, j.salary_min, "
+               "j.salary_max, j.salary_period, j.user_label, j.user_note, j.user_label_at, j.first_seen, "
+               "c.fit, c.score, c.payload, c.model, c.classified_at "
+               "FROM jobs j JOIN classifications c ON c.job_id = j.id")
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += " ORDER BY c.score DESC, j.first_seen DESC LIMIT ?"
+        return list(self.db.execute(sql, (*args, limit)))
+
+    def facets(self) -> dict[str, dict[str, int]]:
+        def group(sql: str) -> dict[str, int]:
+            return {str(r[0]): r[1] for r in self.db.execute(sql)}
+        return {
+            "fit": group("SELECT fit, COUNT(*) FROM classifications GROUP BY fit"),
+            "source": group("SELECT source, COUNT(*) FROM jobs j JOIN classifications c ON c.job_id = j.id "
+                            "GROUP BY source"),
+            "label": group("SELECT COALESCE(user_label, 'unmarked'), COUNT(*) FROM jobs j "
+                           "JOIN classifications c ON c.job_id = j.id GROUP BY 1"),
+        }
+
+    def source_runs(self) -> dict[str, str]:
+        return {r["source"]: r["last_run"] for r in self.db.execute("SELECT source, last_run FROM source_runs")}
 
     def counts(self) -> dict[str, int]:
         return {r["status"]: r["n"] for r in self.db.execute("SELECT status, COUNT(*) n FROM jobs GROUP BY status")}

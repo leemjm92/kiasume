@@ -155,29 +155,37 @@ class ClaudeCliBackend:
             raise ClassifyError("`claude` CLI not found on PATH")
 
     def classify(self, system: str, user: str) -> dict[str, Any]:
-        cmd = [
-            "claude", "-p",
-            "--output-format", "json",
-            "--json-schema", json.dumps(SCHEMA),
-            "--model", self.model,
-            "--effort", self.effort,
-            "--system-prompt", system,
-            "--tools", "",
-            "--strict-mcp-config",
-            "--setting-sources", "",
-            "--no-session-persistence",
-        ]
-        with tempfile.TemporaryDirectory() as cwd:
-            proc = subprocess.run(cmd, input=user, capture_output=True, text=True,
-                                  timeout=self.timeout_s, cwd=cwd)
-        out = proc.stdout
-        start = out.find("{")  # skip any terminal escape codes before the JSON
-        if proc.returncode != 0 or start == -1:
-            raise ClassifyError(f"claude exited {proc.returncode}: {(proc.stderr or out)[-500:]}")
-        envelope = json.loads(out[start:])
-        if envelope.get("is_error") or envelope.get("structured_output") is None:
-            raise ClassifyError(f"claude returned no structured output: {str(envelope.get('result'))[:300]}")
-        return normalise(envelope["structured_output"])
+        return normalise(run_claude_cli(system, user, SCHEMA, self.model, self.effort, self.timeout_s))
+
+
+def run_claude_cli(system: str, user: str, schema: dict[str, Any], model: str, effort: str,
+                   timeout_s: float) -> dict[str, Any]:
+    """One headless `claude -p` call returning schema-validated JSON. No tools, no MCP, no
+    settings and an empty cwd, so whatever is in `user` can only be read, never acted on."""
+    if not shutil.which("claude"):
+        raise ClassifyError("`claude` CLI not found on PATH")
+    cmd = [
+        "claude", "-p",
+        "--output-format", "json",
+        "--json-schema", json.dumps(schema),
+        "--model", model,
+        "--effort", effort,
+        "--system-prompt", system,
+        "--tools", "",
+        "--strict-mcp-config",
+        "--setting-sources", "",
+        "--no-session-persistence",
+    ]
+    with tempfile.TemporaryDirectory() as cwd:
+        proc = subprocess.run(cmd, input=user, capture_output=True, text=True, timeout=timeout_s, cwd=cwd)
+    out = proc.stdout
+    start = out.find("{")  # skip any terminal escape codes before the JSON
+    if proc.returncode != 0 or start == -1:
+        raise ClassifyError(f"claude exited {proc.returncode}: {(proc.stderr or out)[-500:]}")
+    envelope = json.loads(out[start:])
+    if envelope.get("is_error") or envelope.get("structured_output") is None:
+        raise ClassifyError(f"claude returned no structured output: {str(envelope.get('result'))[:300]}")
+    return envelope["structured_output"]
 
 
 class AnthropicBackend:
