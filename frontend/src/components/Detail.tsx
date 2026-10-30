@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api } from '@/lib/api'
+import { usePersistedOpen } from '@/hooks/use-persisted-open'
 import { cn } from '@/lib/utils'
 import { FIT_LABEL, FIT_TONE, ROLE_TEXT, SOURCE_SHORT, type PostingDetail } from '@/lib/types'
 import { ApplicationPanel } from './ApplicationPanel'
@@ -16,6 +17,7 @@ const REMOTE_TEXT: Record<string, string> = {
 }
 
 export function Detail({ id, onMarked, sticky }: { id: string; onMarked: (next: boolean) => void; sticky: boolean }) {
+  const [analysisOpen, setAnalysisOpen] = usePersistedOpen('jf-analysis-open', true)
   const q = useQuery({ queryKey: ['posting', id], queryFn: () => api<PostingDetail>(`/api/posting?id=${encodeURIComponent(id)}`) })
   if (q.error) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load this posting" description={String(q.error)} />
   if (!q.data) return <div className="flex flex-col gap-3"><Skeleton className="h-8 w-3/4" /><Skeleton className="h-24" /><Skeleton className="h-64" /></div>
@@ -41,16 +43,21 @@ export function Detail({ id, onMarked, sticky }: { id: string; onMarked: (next: 
       {!sticky && <MarkBar key={d.id} d={d} onMarked={onMarked} sticky={false} />}
 
       {v && (
-        <section className="flex flex-col gap-3">
-          <p className="text-sm leading-relaxed">{v.summary}</p>
-          <Points title="Why it fits" items={v.reasons} />
-          <Points title="Gaps" items={v.gaps} />
-          <Points title="Red flags" items={v.red_flags} tone="text-fail" />
-          <p className="text-xs text-muted-foreground">
-            Seniority: {v.seniority_match.replace('_', ' ')} · Software depth asked: {v.swe_depth_required}
-            {v.interest_signals.length > 0 && <> · Interests: {v.interest_signals.join(', ')}</>}
-          </p>
-        </section>
+        <Collapsible open={analysisOpen} onOpenChange={setAnalysisOpen}>
+          <CollapsibleTrigger className="group flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+            <ChevronDownIcon className="size-4 transition-transform group-data-[state=open]:rotate-180" />Haiku's analysis
+          </CollapsibleTrigger>
+          <CollapsibleContent className="flex flex-col gap-3 pt-2">
+            <p className="text-sm leading-relaxed">{v.summary}</p>
+            <Points title="Why it fits" items={v.reasons} />
+            <Points title="Gaps" items={v.gaps} />
+            <Points title="Red flags" items={v.red_flags} tone="text-fail" />
+            <p className="text-xs text-muted-foreground">
+              Seniority: {v.seniority_match.replace('_', ' ')} · Software depth asked: {v.swe_depth_required}
+              {v.interest_signals.length > 0 && <> · Interests: {v.interest_signals.join(', ')}</>}
+            </p>
+          </CollapsibleContent>
+        </Collapsible>
       )}
 
       {d.also_posted_at.length > 0 && (
