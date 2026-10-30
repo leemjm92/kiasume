@@ -25,6 +25,7 @@ class FakeLinkedIn:
         self.per_query = per_query
         self.calls: list[str] = []
         self.block_on = block_on
+        self.bases: dict[str, int] = {}  # a fixed id block per query (str hash is randomised per run)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.calls.append(str(request.url))
@@ -33,7 +34,7 @@ class FakeLinkedIn:
         if "/jobPosting/" in request.url.path:
             return httpx.Response(200, text='<div class="show-more-less-html__markup"><p>Build agents</p></div>')
         q = request.url.params["keywords"]
-        base = (abs(hash(q)) % 1000) * 1000
+        base = self.bases.setdefault(q, (len(self.bases) + 1) * 1000)
         start = int(request.url.params["start"])
         ids = range(start, min(start + 10, self.per_query))
         return httpx.Response(200, text="".join(card(base + i) for i in ids))
@@ -66,7 +67,8 @@ def test_session_runs_until_nothing_new_then_schedules_tomorrow(tmp_path):
     assert nxt.date() == NOW.date() + timedelta(days=1) and 8 <= nxt.hour < 11
     # 3 queries x 25 postings, all fetched in detail, nothing left queued
     assert store.counts().get("new") == 75 and "pending_detail" not in store.counts()
-    assert all(5 * 60 <= s <= 10 * 60 for s in sleeps) and len(sleeps) == st["rounds"] - 1
+    lo, hi = session.src_cfg["session_gap_min"]
+    assert all(lo * 60 <= s <= hi * 60 for s in sleeps) and len(sleeps) == st["rounds"] - 1
     ok, why = session.ready()
     assert not ok and "next session allowed" in why
 
