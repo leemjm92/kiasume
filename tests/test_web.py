@@ -213,3 +213,36 @@ def test_pgrep_pattern_matches_cli_runs_only():
     assert pattern.search("uv run jobs-filter run --limit 5")
     assert not pattern.search("/x/.venv/bin/jobs-filter linkedin-session")
     assert not pattern.search("uv run jobs-filter runner")
+
+
+def test_additional_info_persists_without_drafting(env):
+    cfg, client = env
+    assert client.get("/api/posting", params={"id": "mcf:0"}).json()["additional_info"] == ""
+    r = client.post("/api/application/extra", json={"id": "mcf:0", "text": "  Built an eval harness for 40 agents.\n"})
+    assert r.status_code == 200
+    d = client.get("/api/posting", params={"id": "mcf:0"}).json()
+    assert d["additional_info"] == "Built an eval harness for 40 agents."
+    assert d["application"] == []  # stored next to the drafts, but is not one
+    assert not any(j.kind == "draft" for j in web_jobs._JOBS.values())
+    assert client.post("/api/application/extra", json={"id": "nope", "text": "x"}).status_code == 404
+
+
+def test_draft_prompt_includes_additional_info_as_a_source(env):
+    cfg, _ = env
+    store = Store(Path(cfg["run"]["db_path"]))
+    store.set_label("mcf:0", "applied", None)
+    calls = []
+
+    def fake_call(system, user, schema, model, effort, timeout):
+        calls.append(system)
+        return {**DRAFT, "cover_letter": "I ran evals for 40 agents and cut costs by 73%."}
+
+    out = applications.draft_application(cfg, store, "mcf:0", call=fake_call)
+    assert "<additional_information>" not in calls[0]
+
+    applications.save_extra(cfg, "mcf:0", "Built an eval harness for 40 agents {not a format field}.")
+    out = applications.draft_application(cfg, store, "mcf:0", call=fake_call)
+    assert "<additional_information>" in calls[1] and "40 agents {not a format field}" in calls[1]
+    notes = (out / "notes.md").read_text()
+    assert "`40`" not in notes and "`73%`" in notes  # 40 is backed by the user's text, 73% by nothing
+

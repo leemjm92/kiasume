@@ -100,10 +100,15 @@ letter" button runs one Claude call (`[applications]` in
 - `cover-letter.md`: 250-300 words, forward-looking, no clichés or em-dashes.
 - `resume-edits.md`: a tailored summary and rewrites of your existing bullets; stretches are flagged.
 - `notes.md`: requirements vs. your evidence, honest gaps, things to confirm, and any number in
-  the drafts that appears nowhere in your resume, profile or the posting.
+  the drafts that appears nowhere in your resume, profile, additional information or the posting.
 
-The model only sees your resume (`[applications] resume`), `profile.md` and the posting, and is told
-never to invent experience. Still, review everything before sending. Edits made in the UI are
+Above the button, **Additional information** takes your own context for that posting (a relevant
+project, why this company, availability). It is saved to `data/applications/<id>/additional-info.md`
+and only used the next time you press Draft / Redraft; saving it never starts a draft.
+
+The model only sees your resume (`[applications] resume`), `profile.md`, that additional information
+and the posting, and is told never to invent experience. Numbers in the drafts are checked against
+the same four sources. Still, review everything before sending. Edits made in the UI are
 saved in place; redrafting keeps the previous files as `.bak.md`.
 
 Drafting only ever starts from that button. Marking a posting, fetching and ranking never

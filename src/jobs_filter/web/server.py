@@ -51,6 +51,11 @@ class DraftBody(BaseModel):
     force: bool = False
 
 
+class ExtraBody(BaseModel):
+    id: str
+    text: str
+
+
 class FileBody(BaseModel):
     id: str
     name: str
@@ -113,6 +118,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         d["also_posted_at"] = s.alt_urls(id)
         d["application"] = sorted(applications.list_files(cfg, id))
         d["can_draft"] = r["user_label"] in applications.ELIGIBLE_LABELS
+        d["additional_info"] = applications.load_extra(cfg, id)
         return d
 
     @app.post("/api/label")
@@ -227,6 +233,14 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
         return {"saved": body.name}
+
+    @app.post("/api/application/extra")
+    def save_extra(body: ExtraBody, s: Store = Depends(store)) -> dict[str, Any]:
+        # Only stored; the next Draft / Redraft press picks it up.
+        if s.get(body.id) is None:
+            raise HTTPException(404, f"no posting {body.id}")
+        applications.save_extra(cfg, body.id, body.text)
+        return {"saved": True}
 
     @app.get("/api/application/download")
     def download(id: str, name: str) -> Response:
