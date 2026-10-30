@@ -87,6 +87,14 @@ queries = [
     "internal tools engineer",
     "python software engineer",
     "AI technologist",
+    "data scientist",
+    "data analyst",
+    "developer",
+    "software developer",
+    "software engineer",
+    "full stack developer",
+    "backend developer",
+    "python developer",
 ]
 
 [sources.careers_gov]
@@ -96,7 +104,7 @@ max_details_per_run = 60
 [sources.careers_gov.filters]
 title_include = [
     '\bai\b', 'artificial intelligence', 'machine learning', '\bml\b', 'llm', 'gen(erative)?\s*ai',
-    'data scien', 'software', 'developer', 'full.?stack', 'back.?end', 'platform', 'devops', 'mlops',
+    'data scien', 'data analy', 'software', 'developer', 'full.?stack', 'back.?end', 'platform', 'devops', 'mlops',
     'technologist', 'solution(s)? (architect|engineer)', 'product engineer', 'digital', 'automation',
     'data engineer', 'cloud', 'agent',
 ]
@@ -140,7 +148,7 @@ title_include = [
     '\bai\b', 'machine learning', '\bml\b', 'llm', 'applied', 'forward deployed', 'deployment',
     'solutions? (engineer|architect)', 'customer engineer', 'software engineer', 'developer',
     'platform', 'tooling', 'internal tools', 'productivity', 'agent', 'technical account',
-    'full.?stack', 'back.?end', 'research engineer', 'inference',
+    'full.?stack', 'back.?end', 'research engineer', 'inference', 'data scien', 'data analy',
 ]
 # Companies with public boards and Singapore/APAC roles (verified 2026-10-30).
 [[sources.ats.companies]]
