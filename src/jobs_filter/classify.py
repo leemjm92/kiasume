@@ -14,6 +14,7 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+from pathlib import Path
 from typing import Any, Protocol
 
 log = logging.getLogger(__name__)
@@ -159,9 +160,14 @@ class ClaudeCliBackend:
 
 
 def run_claude_cli(system: str, user: str, schema: dict[str, Any], model: str, effort: str,
-                   timeout_s: float) -> dict[str, Any]:
+                   timeout_s: float, session_id: str | None = None, resume: bool = False,
+                   cwd: Path | None = None) -> dict[str, Any]:
     """One headless `claude -p` call returning schema-validated JSON. No tools, no MCP, no
-    settings and an empty cwd, so whatever is in `user` can only be read, never acted on."""
+    settings and an empty cwd, so whatever is in `user` can only be read, never acted on.
+
+    By default nothing is kept. With `session_id` the conversation is saved under that id
+    (`resume=True` continues it); Claude keys sessions by working directory, so pass the same
+    empty `cwd` each time."""
     if not shutil.which("claude"):
         raise ClassifyError("`claude` CLI not found on PATH")
     cmd = [
@@ -174,10 +180,14 @@ def run_claude_cli(system: str, user: str, schema: dict[str, Any], model: str, e
         "--tools", "",
         "--strict-mcp-config",
         "--setting-sources", "",
-        "--no-session-persistence",
     ]
-    with tempfile.TemporaryDirectory() as cwd:
-        proc = subprocess.run(cmd, input=user, capture_output=True, text=True, timeout=timeout_s, cwd=cwd)
+    if session_id:
+        cmd += ["--resume" if resume else "--session-id", session_id]
+    else:
+        cmd.append("--no-session-persistence")
+    with tempfile.TemporaryDirectory() as tmp:
+        proc = subprocess.run(cmd, input=user, capture_output=True, text=True, timeout=timeout_s,
+                              cwd=cwd if session_id and cwd else tmp)
     out = proc.stdout
     start = out.find("{")  # skip any terminal escape codes before the JSON
     if proc.returncode != 0 or start == -1:

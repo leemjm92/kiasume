@@ -25,15 +25,23 @@ import { cn } from '@/lib/utils'
 type Page = 'a4' | 'free'
 const PAGE_KEY = 'jf-resume-page'
 
-export function ResumeEditor({ id, className }: { id?: string; className?: string }) {
+type Props = {
+  id?: string; className?: string
+  preview?: boolean  // false: no preview column (the application page shows its own review view)
+  onSaved?: () => void; onDirty?: (dirty: boolean) => void
+}
+
+export function ResumeEditor({ id, className, preview = true, onSaved, onDirty }: Props) {
   const q = useQuery({ queryKey: ['resume', id ?? 'master'], staleTime: Infinity,
     queryFn: () => api<Resume>(`/api/resume${id ? `?id=${encodeURIComponent(id)}` : ''}`, undefined, { retries: 0 }) })
   if (q.error) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load the resume" description={String(q.error)} />
   if (!q.data) return <div className="flex flex-col gap-3"><Skeleton className="h-10" /><Skeleton className="h-64" /></div>
-  return <Editor initial={q.data} id={id} className={className} />
+  // Remounts when the server copy changes underneath (e.g. a change accepted on the application page).
+  return <Editor key={q.dataUpdatedAt} initial={q.data} id={id} className={className} preview={preview}
+    onSaved={onSaved} onDirty={onDirty} />
 }
 
-function Editor({ initial, id, className }: { initial: Resume; id?: string; className?: string }) {
+function Editor({ initial, id, className, preview, onSaved, onDirty }: Props & { initial: Resume }) {
   const qc = useQueryClient()
   const isDesktop = useIsDesktop()
   const [r, setR] = useState(initial)
@@ -41,6 +49,7 @@ function Editor({ initial, id, className }: { initial: Resume; id?: string; clas
   const [page, setPage] = useState<Page>(() => (localStorage.getItem(PAGE_KEY) as Page | null) ?? 'a4')
   const [rev, setRev] = useState(0)
   const dirty = r !== saved
+  useEffect(() => onDirty?.(dirty), [dirty, onDirty])
   const qs = `${id ? `id=${encodeURIComponent(id)}&` : ''}page=${page}`
 
   const edit = (fn: (d: Resume) => void) => setR(prev => { const d = structuredClone(prev); fn(d); return d })
@@ -50,6 +59,7 @@ function Editor({ initial, id, className }: { initial: Resume; id?: string; clas
     setSaved(r)
     qc.setQueryData(['resume', id ?? 'master'], r)
     setRev(n => n + 1)
+    onSaved?.()
     toast('Resume saved', 'success')
   }
 
@@ -63,18 +73,20 @@ function Editor({ initial, id, className }: { initial: Resume; id?: string; clas
     <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b bg-background/95 py-2 backdrop-blur">
       <Button size="sm" disabled={!dirty} onClick={() => void save()}><SaveIcon />Save</Button>
       {dirty && <span className="text-xs text-muted-foreground">Unsaved changes</span>}
-      <ToggleGroup type="single" variant="outline" size="sm" value={page} onValueChange={pickPage} className="ml-auto">
-        <ToggleGroupItem value="a4">A4</ToggleGroupItem>
-        <ToggleGroupItem value="free">Free-form</ToggleGroupItem>
-      </ToggleGroup>
-      {!isDesktop && (
-        <Button size="sm" variant="outline" asChild>
-          <a href={`/api/resume/html?${qs}`} target="_blank" rel="noreferrer"><ExternalLinkIcon />Preview</a>
+      {preview && <>
+        <ToggleGroup type="single" variant="outline" size="sm" value={page} onValueChange={pickPage} className="ml-auto">
+          <ToggleGroupItem value="a4">A4</ToggleGroupItem>
+          <ToggleGroupItem value="free">Free-form</ToggleGroupItem>
+        </ToggleGroup>
+        {!isDesktop && (
+          <Button size="sm" variant="outline" asChild>
+            <a href={`/api/resume/html?${qs}`} target="_blank" rel="noreferrer"><ExternalLinkIcon />Preview</a>
+          </Button>
+        )}
+        <Button size="sm" variant="outline" disabled={dirty} asChild={!dirty} title={dirty ? 'Save first' : undefined}>
+          {dirty ? <span><DownloadIcon />PDF</span> : <a href={`/api/resume/pdf?${qs}`}><DownloadIcon />PDF</a>}
         </Button>
-      )}
-      <Button size="sm" variant="outline" disabled={dirty} asChild={!dirty} title={dirty ? 'Save first' : undefined}>
-        {dirty ? <span><DownloadIcon />PDF</span> : <a href={`/api/resume/pdf?${qs}`}><DownloadIcon />PDF</a>}
-      </Button>
+      </>}
     </div>
   )
 
@@ -92,7 +104,7 @@ function Editor({ initial, id, className }: { initial: Resume; id?: string; clas
   )
 
   // Phones: one scrolling column (the sheet scrolls); `className` sizes the desktop split view.
-  if (!isDesktop) return <div className="flex flex-col gap-3">{toolbar}{form}</div>
+  if (!isDesktop || !preview) return <div className={cn('flex flex-col gap-3', !isDesktop ? '' : className)}>{toolbar}{form}</div>
   return (
     <div className={cn('grid min-h-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-4', className)}>
       <div className="min-h-0 overflow-auto pr-1">{toolbar}<div className="pt-3">{form}</div></div>

@@ -1,55 +1,12 @@
+import copy
 import json
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from jobs_filter import applications, resume
+from jobs_filter import applications, resume, tailor
 from jobs_filter.store import Store
-from jobs_filter.web.server import create_app
-from tests.test_web import DRAFT, env  # noqa: F401  (fixture)
-
-# The shape of a Reactive Resume (v5) export, trimmed.
-RESUME = {
-    "picture": {"url": "http://localhost:3000/uploads/x.png", "hidden": False, "size": 80},
-    "basics": {"name": "Alex", "headline": "", "email": "m@example.com", "phone": "+65 1234 5678",
-               "location": "Singapore", "website": {"url": "", "label": ""},
-               "customFields": [{"id": "c1", "icon": "github-logo", "text": "admin", "link": "https://github.com/m"}]},
-    "summary": {"title": "", "columns": 1, "hidden": False, "content": "<p>AI engineer, 5 years.</p>"},
-    "sections": {
-        "experience": {"title": "", "columns": 1, "hidden": False, "items": [
-            {"id": "e1", "hidden": False, "options": {"showLinkInTitle": False}, "company": "Northwind",
-             "position": "Senior Technologist", "location": "", "period": "Dec 2024 - Present",
-             "website": {"url": "", "label": ""}, "roles": [],
-             "description": "<p>AI for Ops</p><ul><li><p>Built a deploy pipeline serving 40 teams</p></li>"
-                            "<li><p>Ran workshops &amp; demos</p></li></ul>"},
-            {"id": "e2", "hidden": True, "options": {}, "company": " ", "position": "Research Assistant",
-             "location": "", "period": "May 2021 - Feb 2023", "website": {"url": "", "label": ""}, "roles": [],
-             "description": "<ul><li><p>Fine-tuned vision models</p></li></ul>"}]},
-        "projects": {"title": "", "columns": 1, "hidden": False, "items": [
-            {"id": "p1", "hidden": False, "options": {}, "name": "Chatbot", "period": "2023",
-             "website": {"url": "", "label": ""}, "description": "<p>Technical Lead<br>Served 500+ students</p>"}]},
-        "skills": {"title": "", "columns": 1, "hidden": False, "items": [
-            {"id": "s1", "hidden": False, "icon": "wrench", "name": "Tools", "proficiency": "", "level": 4,
-             "keywords": ["Python", "FastAPI"]}]},
-        "awards": {"title": "", "columns": 1, "hidden": False, "items": []},
-    },
-    "customSections": [],
-    "metadata": {"template": "onyx", "layout": {"sidebarWidth": 35, "pages": [
-        {"fullWidth": False, "main": ["summary", "experience", "projects", "skills", "awards"], "sidebar": []}]},
-        "css": {"enabled": False, "value": ""}, "page": {"marginX": 14, "marginY": 12, "gapX": 4, "gapY": 6,
-                                                         "format": "free-form", "locale": "en-US"},
-        "design": {"colors": {"primary": "rgba(220, 38, 38, 1)"}}, "typography": {}, "notes": ""},
-}
-
-
-@pytest.fixture
-def jenv(env, tmp_path):  # noqa: F811
-    cfg, _ = env
-    path = tmp_path / "resume.json"
-    path.write_text(json.dumps(RESUME))
-    cfg["applications"] = {**cfg["applications"], "resume": str(path), "photo": str(tmp_path / "none.png")}
-    return cfg, TestClient(create_app(cfg)), path
+from tests.test_web import DRAFT, RESUME, env  # noqa: F401  (fixture)
 
 
 def test_prompt_text_tags_items_and_flags_hidden():
@@ -61,30 +18,67 @@ def test_prompt_text_tags_items_and_flags_hidden():
     assert "Python, FastAPI" in text and "## Summary [summary]" in text
 
 
-def test_apply_tailoring_changes_only_the_copy():
-    draft = {**DRAFT, "bullet_edits": [
-        {"ref": "experience.1", "original": "Built a deploy pipeline serving 40 teams",
-         "rewrite": "Built the deploy pipeline behind 40 teams' <chat> tools", "risk": "safe", "why": ""},
-        {"ref": "projects.1", "original": "Served 500+ students", "rewrite": "Served 500+ learners", "risk": "safe",
-         "why": ""},
-        {"ref": "experience.1", "original": "Ran workshops & demos", "rewrite": "Led 40 workshops", "risk": "stretch",
-         "why": ""},
-        {"ref": "experience.1", "original": "Not a line in the resume", "rewrite": "x", "risk": "safe", "why": ""}],
-        "tailored_resume": {"tailor": True, "why": "agent focus", "headline": "AI Engineer, agent platforms",
-                            "use_tailored_summary": True, "hide": ["projects.1"], "show": ["experience.2"],
-                            "section_order": ["skills"]}}
-    out, skipped = resume.apply_tailoring(RESUME, draft)
-    exp = out["sections"]["experience"]["items"]
-    assert "Built the deploy pipeline behind 40 teams&#x27; &lt;chat&gt; tools" in exp[0]["description"] or \
-        "Built the deploy pipeline behind 40 teams' &lt;chat&gt; tools" in exp[0]["description"]
-    assert "Ran workshops &amp; demos" in exp[0]["description"]  # stretch: left alone
-    assert out["sections"]["projects"]["items"][0]["description"] == "<p>Technical Lead<br>Served 500+ learners</p>"
-    assert exp[1]["hidden"] is False and out["sections"]["projects"]["items"][0]["hidden"] is True
-    assert out["basics"]["headline"] == "AI Engineer, agent platforms"
-    assert out["summary"]["content"] == f"<p>{DRAFT['tailored_summary']}</p>"
-    assert out["metadata"]["layout"]["pages"][0]["main"][0] == "skills"
-    assert skipped == ["experience.1: Not a line in the resume"]
-    assert RESUME["sections"]["experience"]["items"][0]["description"].count("40 teams</p>") == 1  # master intact
+def test_description_lines_roundtrip():
+    for desc in ("<p>AI for Ops</p><ul><li><p>a &amp; b</p></li><li><p>c</p></li></ul>",
+                 "<p>Technical Lead<br>Served 500+ students</p>", "<p>x</p><p>y</p>", ""):
+        assert resume.build_blocks(resume.parse_blocks(desc)) == desc
+    assert resume.parse_blocks("<table><tr><td>x</td></tr></table>") is None
+
+
+def _changes(*raw):
+    return tailor.resolve(RESUME, [{"field": "", "original": "", "text": "", "risk": "safe", "why": "", **r} for r in raw])
+
+
+def test_changes_apply_to_a_copy_and_follow_the_item():
+    changes = _changes(
+        {"ref": "experience.1", "action": "replace", "original": "- Built a deploy pipeline serving 40 teams",
+         "text": "Built the pipeline behind <chat> tools"},
+        {"ref": "experience.1", "action": "insert_after", "original": "Ran workshops & demos", "text": "New line"},
+        {"ref": "projects.1", "action": "delete", "original": "Technical Lead"},
+        {"ref": "experience.2", "action": "show"},
+        {"ref": "basics", "action": "set_field", "field": "headline", "text": "AI Engineer"},
+        {"ref": "skills.1", "action": "set_field", "field": "keywords", "text": "Python, Agents"},
+        {"ref": "layout", "action": "order_sections", "text": "skills, experience"},
+        {"ref": "experience.1", "action": "replace", "original": "Not in the resume", "text": "x"},
+        {"ref": "nope.9", "action": "hide"})
+    assert changes[0]["target"] == {"kind": "item", "id": "e1"} and changes[-1]["target"] is None
+    prop, applied = tailor.proposed(RESUME, changes)
+    assert list(applied.values()) == [True] * 7 + [False, False]
+    exp = prop["sections"]["experience"]["items"]
+    assert exp[0]["description"] == ("<p>AI for Ops</p><ul><li><p>Built the pipeline behind &lt;chat&gt; tools</p></li>"
+                                     "<li><p>Ran workshops &amp; demos</p></li><li><p>New line</p></li></ul>")
+    assert prop["sections"]["projects"]["items"][0]["description"] == "<p>Served 500+ students</p>"
+    assert exp[1]["hidden"] is False and prop["basics"]["headline"] == "AI Engineer"
+    assert prop["sections"]["skills"]["items"][0]["keywords"] == ["Python", "Agents"]
+    assert prop["metadata"]["layout"]["pages"][0]["main"][:3] == ["skills", "experience", "summary"]
+    assert RESUME["basics"]["headline"] == ""  # the input is never touched
+
+    # Reordering the working copy by hand doesn't break a change: it's pinned to the item id.
+    moved = copy.deepcopy(RESUME)
+    moved["sections"]["experience"]["items"].reverse()
+    assert tailor.proposed(moved, changes[:1])[1][changes[0]["id"]] is True
+    with pytest.raises(ValueError):
+        tailor.accept(RESUME, changes, changes[7]["id"])
+
+
+def test_review_marks_show_the_diff_and_click_targets():
+    changes = _changes(
+        {"ref": "experience.1", "action": "replace", "original": "Built a deploy pipeline serving 40 teams",
+         "text": "Built a deploy pipeline serving 50 teams"},
+        {"ref": "experience.1", "action": "insert_after", "original": "Ran workshops & demos", "text": "Added line"},
+        {"ref": "projects.1", "action": "hide"})
+    comments = [{"id": "k", "ref": "experience.1", "quote": "AI for Ops", "text": "say more"}]
+    prop, marks = tailor.review_marks(RESUME, changes, comments)
+    desc = marks.desc["e1"]
+    c0, c1, c2 = (c["id"] for c in changes)
+    assert f'<del class="d" data-change="{c0}">40</del>' in desc and f'<ins class="a" data-change="{c0}">50</ins>' in desc
+    assert f'class="blk-add" data-change="{c1}"' in desc and 'data-quote="Added line"' in desc
+    assert 'class="commented"' in desc  # the commented line is highlighted
+    assert marks.items["p1"] == ("will-hide", c2)
+    page = resume.render_html(prop, "a4", marks=marks)
+    assert 'data-ref="experience.1"' in page and "Chatbot" in page  # a will-hide item still shows, struck through
+    assert "jf-pick" in page and "postMessage" in page
+    assert "jf-pick" not in resume.render_html(prop, "a4")  # PDFs have no review markup
 
 
 def test_render_html_respects_hidden_and_escapes():
@@ -100,10 +94,10 @@ def test_render_html_respects_hidden_and_escapes():
     assert "@page{margin:0}" in resume.render_html(data, "free")
 
 
-def test_resume_api_master_and_tailored_copy(jenv):
-    cfg, client, path = jenv
+def test_resume_api_master_and_tailored_copy(env):  # noqa: F811
+    cfg, client = env
+    path = Path(cfg["applications"]["resume"])
     data = client.get("/api/resume").json()
-    assert data["basics"]["name"] == "Alex"
     data["basics"]["headline"] = "Edited"
     assert client.post("/api/resume/save", json={"resume": data}).status_code == 200
     assert json.loads(path.read_text())["basics"]["headline"] == "Edited"
@@ -118,13 +112,12 @@ def test_resume_api_master_and_tailored_copy(jenv):
     copy_["basics"]["headline"] = "For Acme"
     client.post("/api/resume/save", json={"id": "mcf:0", "resume": copy_})
     assert client.get("/api/resume").json()["basics"]["headline"] == "Edited"  # master untouched
-    html_ = client.get("/api/resume/html", params={"id": "mcf:0", "page": "free"}).text
-    assert "For Acme" in html_
+    assert "For Acme" in client.get("/api/resume/html", params={"id": "mcf:0", "page": "free"}).text
     assert client.get("/api/resume/html", params={"page": "letter"}).status_code == 400
 
 
-def test_pdf_endpoint_names_the_file(jenv, monkeypatch):
-    _, client, _ = jenv
+def test_pdf_endpoint_names_the_file(env, monkeypatch):  # noqa: F811
+    _, client = env
     monkeypatch.setattr("jobs_filter.web.server.resume.render_pdf", lambda html_, page: b"%PDF-fake")
     client.post("/api/resume/tailor", json={"id": "mcf:0"})
     r = client.get("/api/resume/pdf", params={"id": "mcf:0", "page": "free"})
@@ -132,41 +125,111 @@ def test_pdf_endpoint_names_the_file(jenv, monkeypatch):
     assert resume.pdf_name({"basics": {"name": "Mélvin Lee"}}, "Ácme/Co") == "Mlvin Lee Resume - cmeCo.pdf"
 
 
-def test_draft_uses_json_resume_and_tailors_at_the_models_discretion(jenv):
-    cfg, client, _ = jenv
+def _drafted(cfg):
     store = Store(Path(cfg["run"]["db_path"]))
     store.set_label("mcf:0", "applied", None)
-    systems = []
-    edit = {"ref": "experience.1", "original": "Built a deploy pipeline serving 40 teams",
-            "rewrite": "Built a deploy pipeline for 40 teams", "risk": "safe", "why": ""}
+    calls = []
 
-    def call(tailor):
-        def fake(system, user, schema, model, effort, timeout):
-            systems.append(system)
-            return {**DRAFT, "bullet_edits": [edit], "tailored_resume": {
-                "tailor": tailor, "why": "because", "headline": "", "use_tailored_summary": False,
-                "hide": [], "show": [], "section_order": []}}
-        return fake
+    def fake(system, user, schema, model, effort, timeout, **kw):
+        calls.append({"system": system, "user": user, "schema": schema, **kw})
+        if schema is applications.REVISE_SCHEMA:
+            return {"resume_changes": [{"ref": "experience.1", "action": "replace", "field": "",
+                                        "original": "Ran workshops & demos", "text": "Ran 37 workshops",
+                                        "risk": "safe", "why": "per your comment"}],
+                    "cover_letter": "", "reply": "Rewrote the workshops line."}
+        return DRAFT
 
-    out = applications.draft_application(cfg, store, "mcf:0", call=call(False))
-    assert "[experience.1] Northwind" in systems[0] and "Fine-tuned vision models" in systems[0]
-    assert not (out / "resume.json").exists()
-    assert "No tailored copy; the master resume fits: because" in (out / "notes.md").read_text()
+    applications.draft_application(cfg, store, "mcf:0", call=fake)
+    return store, calls, fake
 
-    out = applications.draft_application(cfg, store, "mcf:0", call=call(True))
-    tailored = json.loads((out / "resume.json").read_text())
-    assert "Built a deploy pipeline for 40 teams" in tailored["sections"]["experience"]["items"][0]["description"]
-    d = client.get("/api/posting", params={"id": "mcf:0"}).json()
-    assert d["tailored_resume"] is True and d["tailoring"]["why"] == "because"
-    assert d["application"] == ["cover-letter.md", "notes.md", "resume-edits.md"]
+
+def test_draft_starts_a_session_and_proposes_changes(env):  # noqa: F811
+    cfg, client = env
+    _, calls, _ = _drafted(cfg)
+    assert calls[0]["session_id"] and calls[0]["cwd"] == applications.sessions_dir(cfg) and not calls[0].get("resume")
+    out = applications.app_dir(cfg, "mcf:0")
+    assert json.loads((out / "session.json").read_text())["session_id"] == calls[0]["session_id"]
+    assert (out / "resume.json").exists()  # the posting's working copy
+
+    r = client.get("/api/application/review", params={"id": "mcf:0"}).json()
+    assert [c["action"] for c in r["changes"]] == ["replace", "insert_after", "set_field"]
+    assert r["changes"][1]["unbacked"] == ["73%", "2,000"] and r["changes"][1]["applies"] is True
+    assert r["changes"][0]["label"] == "Experience: Northwind" and r["session"] is True
+    page = client.get("/api/application/review/html", params={"id": "mcf:0"}).text
+    assert "<ins" in page and "agent tools" in page
+
+
+def test_accept_reject_and_accept_all(env):  # noqa: F811
+    cfg, client = env
+    _drafted(cfg)
+    changes = client.get("/api/application/review", params={"id": "mcf:0"}).json()["changes"]
+    client.post("/api/application/change", json={"id": "mcf:0", "change_id": changes[1]["id"], "action": "reject"})
+    client.post("/api/application/change", json={"id": "mcf:0", "change_id": changes[0]["id"], "action": "accept"})
+    working = client.get("/api/resume", params={"id": "mcf:0"}).json()
+    assert "agent tools" in working["sections"]["experience"]["items"][0]["description"]
+    assert "73%" not in working["sections"]["experience"]["items"][0]["description"]  # rejected
+    assert client.get("/api/resume").json()["basics"]["headline"] == ""  # master untouched
+
+    # A change whose line has gone (edited by hand meanwhile) can't be accepted, only rejected.
+    working["sections"]["experience"]["items"][0]["description"] = "<p>rewritten by hand</p>"
+    client.post("/api/resume/save", json={"id": "mcf:0", "resume": working})
+    stale = applications.load_changes(cfg, "mcf:0")
+    applications.save_changes(cfg, "mcf:0", [*stale, {**changes[0], "id": "stale1"}])
+    assert client.post("/api/application/change", json={"id": "mcf:0", "change_id": "stale1",
+                                                        "action": "accept"}).status_code == 409
+    r = client.post("/api/application/change", json={"id": "mcf:0", "action": "accept"}).json()
+    assert r == {"done": 1, "skipped": 1}  # accept all keeps what no longer applies
+    assert client.get("/api/resume", params={"id": "mcf:0"}).json()["basics"]["headline"] == "AI Engineer, agents"
+    assert [c["id"] for c in client.get("/api/application/review", params={"id": "mcf:0"}).json()["changes"]] == ["stale1"]
+
+
+def test_comments_go_back_to_the_same_session(env):  # noqa: F811
+    cfg, client = env
+    store, calls, fake = _drafted(cfg)
+    assert client.post("/api/revise", json={"id": "mcf:0"}).status_code == 400  # nothing to send
+    c = client.post("/api/application/comment", json={"id": "mcf:0", "ref": "experience.1",
+                                                       "quote": "Ran workshops & demos", "text": "How many?"}).json()
+    client.post("/api/application/comment", json={"id": "mcf:0", "text": "drop me"})
+    second = client.get("/api/application/review", params={"id": "mcf:0"}).json()["comments"][1]["id"]
+    client.post("/api/application/comment/delete", json={"id": "mcf:0", "comment_id": second})
+
+    out = applications.revise_application(cfg, store, "mcf:0", "Keep it to one page", call=fake)
+    sent = calls[-1]
+    assert sent["resume"] is True and sent["session_id"] == calls[0]["session_id"]
+    assert sent["system"] == calls[0]["system"]  # same system prompt as the draft
+    assert '[experience.1] "Ran workshops & demos": How many?' in sent["user"] and "drop me" not in sent["user"]
+    assert "Keep it to one page" in sent["user"] and "<pending_changes>" in sent["user"]
+    assert out["reply"] == "Rewrote the workshops line."
+
+    r = client.get("/api/application/review", params={"id": "mcf:0"}).json()
+    assert r["comments"] == [] and [x["text"] for x in r["changes"]] == ["Ran 37 workshops"]
+    assert r["changes"][0]["unbacked"] == ["37"]  # in none of the sources: flagged for checking
+    assert [t["role"] for t in r["turns"]] == ["draft", "you", "claude"]
+    assert r["turns"][1]["comments"][0]["id"] == c["id"] and r["turns"][2]["reply"] == out["reply"]
+
+
+def test_revise_starts_a_new_session_when_the_old_one_is_gone(env):  # noqa: F811
+    from jobs_filter.classify import ClassifyError
+
+    cfg, client = env
+    store, calls, fake = _drafted(cfg)
+
+    def gone_then_fake(*a, **kw):
+        if kw.get("resume"):
+            raise ClassifyError("claude exited 1: No conversation found with session ID: x")
+        return fake(*a, **kw)
+
+    applications.revise_application(cfg, store, "mcf:0", "Shorter", call=gone_then_fake)
+    assert calls[-1]["session_id"] != calls[0]["session_id"] and calls[-1]["user"].startswith("<posting>")
+    assert applications.load_session(cfg, "mcf:0")["session_id"] == calls[-1]["session_id"]
 
 
 @pytest.mark.skipif(not resume.CHROME.exists(), reason="needs Google Chrome")
 def test_real_pdf_with_chrome():
     import pymupdf
 
-    for page, pages in (("a4", 1), ("free", 1)):
+    for page in ("a4", "free"):
         pdf = resume.render_pdf(resume.render_html(RESUME, page), page)
         doc = pymupdf.open(stream=pdf, filetype="pdf")
-        assert len(doc) == pages and "Senior Technologist" in doc[0].get_text()
+        assert len(doc) == 1 and "Senior Technologist" in doc[0].get_text()
         assert abs(doc[0].rect.width - 595.3) < 1  # A4 / 210mm

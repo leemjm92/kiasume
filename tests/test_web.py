@@ -3,7 +3,6 @@ import json
 import time
 from pathlib import Path
 
-import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
@@ -20,15 +19,48 @@ RESULT = {"summary": "Builds agents", "reasons": ["agents"], "gaps": ["Kafka"], 
           "remote_eligibility": "not_remote", "interest_signals": [], "score": 80, "fit": "strong"}
 
 
+# The shape of a Reactive Resume (v5) export, trimmed.
+RESUME = {
+    "picture": {"url": "http://localhost:3000/uploads/x.png", "hidden": False, "size": 80},
+    "basics": {"name": "Alex", "headline": "", "email": "m@example.com", "phone": "+65 1234 5678",
+               "location": "Singapore", "website": {"url": "", "label": ""},
+               "customFields": [{"id": "c1", "icon": "github-logo", "text": "admin", "link": "https://github.com/m"}]},
+    "summary": {"title": "", "columns": 1, "hidden": False, "content": "<p>AI engineer, 5 years.</p>"},
+    "sections": {
+        "experience": {"title": "", "columns": 1, "hidden": False, "items": [
+            {"id": "e1", "hidden": False, "options": {"showLinkInTitle": False}, "company": "Northwind",
+             "position": "Senior Technologist", "location": "", "period": "Dec 2024 - Present",
+             "website": {"url": "", "label": ""}, "roles": [],
+             "description": "<p>AI for Ops</p><ul><li><p>Built a deploy pipeline serving 40 teams</p></li>"
+                            "<li><p>Ran workshops &amp; demos</p></li></ul>"},
+            {"id": "e2", "hidden": True, "options": {}, "company": " ", "position": "Research Assistant",
+             "location": "", "period": "May 2021 - Feb 2023", "website": {"url": "", "label": ""}, "roles": [],
+             "description": "<ul><li><p>Fine-tuned vision models</p></li></ul>"}]},
+        "projects": {"title": "", "columns": 1, "hidden": False, "items": [
+            {"id": "p1", "hidden": False, "options": {}, "name": "Chatbot", "period": "2023",
+             "website": {"url": "", "label": ""}, "description": "<p>Technical Lead<br>Served 500+ students</p>"}]},
+        "skills": {"title": "", "columns": 1, "hidden": False, "items": [
+            {"id": "s1", "hidden": False, "icon": "wrench", "name": "Tools", "proficiency": "", "level": 4,
+             "keywords": ["Python", "FastAPI"]}]},
+        "awards": {"title": "", "columns": 1, "hidden": False, "items": []},
+    },
+    "customSections": [],
+    "metadata": {"template": "onyx", "layout": {"sidebarWidth": 35, "pages": [
+        {"fullWidth": False, "main": ["summary", "experience", "projects", "skills", "awards"], "sidebar": []}]},
+        "css": {"enabled": False, "value": ""}, "page": {"marginX": 14, "marginY": 12, "gapX": 4, "gapY": 6,
+                                                         "format": "free-form", "locale": "en-US"},
+        "design": {"colors": {"primary": "rgba(220, 38, 38, 1)"}}, "typography": {}, "notes": ""},
+}
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     cfg = copy.deepcopy(load_config())
     cfg["run"]["db_path"] = str(tmp_path / "jobs.db")
-    resume = tmp_path / "resume.pdf"
-    doc = pymupdf.open()
-    doc.new_page().insert_text((72, 72), "Alex\nAI Engineer, 5 years. Built a deploy pipeline serving 40 teams.")
-    doc.save(resume)
-    cfg["applications"] = {"resume": str(resume), "model": "test-model"}
+    resume = tmp_path / "resume.json"
+    resume.write_text(json.dumps(RESUME))
+    cfg["applications"] = {"resume": str(resume), "photo": str(tmp_path / "none.png"), "model": "test-model",
+                           "effort": "high"}
     profile = tmp_path / "profile.md"
     profile.write_text("Wants agent platforms.")
     cfg["classifier"]["profile"] = str(profile)
@@ -114,13 +146,15 @@ def test_draft_requires_mark(env):
 
 
 DRAFT = {
-    "requirements": [{"requirement": "Python", "evidence": "AI Engineer, 5 years", "match": "strong"},
+    "requirements": [{"requirement": "Python", "evidence": "AI engineer, 5 years", "match": "strong"},
                      {"requirement": "Kafka", "evidence": "", "match": "gap"}],
-    "headline": "AI engineer for agent platforms",
-    "tailored_summary": "AI engineer with 5 years building agent infrastructure.",
-    "bullet_edits": [{"original": "Built a deploy pipeline", "rewrite": "Built a deploy pipeline serving 40 teams",
-                      "risk": "safe", "why": "relevant"},
-                     {"original": "x", "rewrite": "Cut latency by 73% for 2,000 users", "risk": "stretch", "why": "y"}],
+    "resume_changes": [
+        {"ref": "experience.1", "action": "replace", "field": "", "original": "Built a deploy pipeline serving 40 teams",
+         "text": "Built the deploy pipeline behind agent tools for 40 teams", "risk": "safe", "why": "agents"},
+        {"ref": "experience.1", "action": "insert_after", "field": "", "original": "Ran workshops & demos",
+         "text": "Cut latency by 73% for 2,000 users", "risk": "stretch", "why": "y"},
+        {"ref": "basics", "action": "set_field", "field": "headline", "original": "", "text": "AI Engineer, agents",
+         "risk": "safe", "why": "role title"}],
     "other_suggestions": ["Lead with the platform work"],
     "cover_letter": "Dear Acme hiring team,\n\nI build agents.\n\nAlex",
     "honest_gaps": ["No Kafka experience"],
@@ -134,16 +168,16 @@ def test_draft_writes_files_and_flags_unsupported_numbers(env):
     store.set_label("mcf:0", "applied", None)
     calls = []
 
-    def fake_call(system, user, schema, model, effort, timeout):
+    def fake_call(system, user, schema, model, effort, timeout, **kw):
         calls.append((system, user, model))
         return DRAFT
 
     out = applications.draft_application(cfg, store, "mcf:0", call=fake_call)
     system, user, model = calls[0]
-    assert "<resume>" in system and "deploy pipeline" in system and model == "test-model"
+    assert "<resume>" in system and "[experience.1] Northwind" in system and model == "test-model"
     assert user.startswith("<posting>") and "</posting>" in user
     notes = (out / "notes.md").read_text()
-    # 73% and 2,000 are nowhere in the resume/profile/posting; 40 and 5 are.
+    # 73% and 2,000 are nowhere in the resume/profile/posting; 40 is.
     assert "`73%`" in notes and "`2,000`" in notes and "`40`" not in notes
     assert "**(stretch)**" in (out / "resume-edits.md").read_text()
     assert json.loads((out / "draft.json").read_text())["model"] == "test-model"
@@ -233,9 +267,9 @@ def test_draft_prompt_includes_additional_info_as_a_source(env):
     store.set_label("mcf:0", "applied", None)
     calls = []
 
-    def fake_call(system, user, schema, model, effort, timeout):
+    def fake_call(system, user, schema, model, effort, timeout, **kw):
         calls.append(system)
-        return {**DRAFT, "cover_letter": "I ran evals for 40 agents and cut costs by 73%."}
+        return {**DRAFT, "resume_changes": [], "cover_letter": "I ran evals for 40 agents and cut costs by 73%."}
 
     out = applications.draft_application(cfg, store, "mcf:0", call=fake_call)
     assert "<additional_information>" not in calls[0]

@@ -99,29 +99,41 @@ agent above the UI is reachable whenever the Mac is on. Check with `... Tailscal
 Alternatively bind to the LAN with a token: `uv run jobs-filter ui --host 0.0.0.0 --token <secret>`,
 then open `http://<mac-ip>:18780/?token=<secret>` once on the phone (it is remembered for 90 days).
 
-## Application drafts
+## Applications
 
-For a posting you marked **applied** or **interested**, the UI's "Draft resume edits + cover
-letter" button runs one Claude call (`[applications]` in
-`config.toml`, default Opus at high effort, via your subscription) and writes to
-`data/applications/<id>/`:
+A posting you marked **applied** or **interested** gets an application page (**Open application**
+in the posting, or `/apply/<id>`). Its **Draft** button runs one Claude call (`[applications]` in
+`config.toml`, default Opus at high effort, via your subscription) in a named Claude session and
+writes to `data/applications/<id>/`:
 
-- `cover-letter.md`: 250-300 words, forward-looking, no clichés or em-dashes.
-- `resume-edits.md`: a tailored summary and rewrites of your existing bullets; stretches are flagged.
+- proposed **resume changes** for this posting (reworded lines, new lines, fields, items or sections
+  hidden / shown, section order), each with a reason; stretches are flagged;
+- `cover-letter.md`: 250-300 words, forward-looking, no clichés or em-dashes;
 - `notes.md`: requirements vs. your evidence, honest gaps, things to confirm, and any number in
   the drafts that appears nowhere in your resume, profile, additional information or the posting.
-- `resume.json`: only when the model judges it worth it, a tailored copy of your resume for this
-  posting (its safe bullet rewrites, optionally the summary and a headline, items hidden / shown,
-  sections reordered). Stretch rewrites are never applied. `notes.md` says why it did or didn't.
 
-Above the button, **Additional information** takes your own context for that posting (a relevant
-project, why this company, availability). It is saved to `data/applications/<id>/additional-info.md`
-and only used the next time you press Draft / Redraft; saving it never starts a draft.
+**Review on the resume itself.** The page shows your resume with the pending changes inline
+(red = removed, green = added). Click a change to accept or reject it there, or use the list beside
+it (one by one, or Accept all / Reject all). Accepted changes go into the posting's own copy,
+`resume.json`; your master resume is never changed. **Edit by hand** (open by default) edits that copy
+directly, and pending changes follow along; one whose line you have since rewritten says so.
 
-The model only sees your resume (`[applications] resume`), `profile.md`, that additional information
-and the posting, and is told never to invent experience. Numbers in the drafts are checked against
-the same four sources. Still, review everything before sending. Edits made in the UI are
-saved in place; redrafting keeps the previous files as `.bak.md` / `.bak.json`.
+**Ask Claude.** Click any line to leave a comment on it; add an instruction if you like ("shorter
+summary", "rewrite the letter's opening"), then **Send to Claude**. That resumes the session that
+wrote the draft (`claude -p --resume`, sessions kept in `data/claude-sessions/`), so it has the whole
+context; the reply replaces the pending changes and can rewrite the cover letter when asked.
+If the session is gone, a new one starts with the posting and your current resume.
+
+**Additional information** (top of the page) is your own context for the posting (a relevant
+project, why this company, availability), saved to `additional-info.md` and used by the next draft
+or revision; facts in it count like your resume.
+
+The model only sees your resume, `profile.md`, that additional information and the posting, and is
+told never to invent experience. Still, review everything before sending. Redrafting starts a new
+session and keeps the previous files as `.bak` copies.
+
+Drafting only ever starts from the Draft button. Marking a posting, fetching and ranking never
+draft anything, and there is no command-line or chat path that does.
 
 ## Resume
 
@@ -132,15 +144,10 @@ JSON export (v5 shape), with the photo in `data/resume-photo.png` (both gitignor
 Fields the editor doesn't know are kept as they are, so the file can go back into Reactive Resume.
 Every save keeps the previous version in `data/resume-history/` (the last 20).
 
-Each posting's drafts panel has a **Resume** tab for that posting's tailored copy: the one a draft
-made, or one you start from the master by hand. Editing it never touches the master.
-
 **PDF** exports print the same HTML template as the preview (modelled on Reactive Resume's "onyx"
 layout, IBM Plex Serif) with your installed Google Chrome, as A4 pages or one free-form page
-sized to the content. Drafting reads this JSON as your resume; `profile.md` stays the classifier's input.
-
-Drafting only ever starts from that button. Marking a posting, fetching and ranking never
-draft anything, and there is no command-line or chat path that does.
+sized to the content; on an application page the PDF is that posting's copy with accepted changes.
+Drafting reads this JSON as your resume; `profile.md` stays the classifier's input.
 
 ## Classifier
 

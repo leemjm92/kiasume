@@ -336,7 +336,7 @@ timeout_s = 300
 # review before sending.
 # ---------------------------------------------------------------------------
 [applications]
-resume = "data/resume.json"        # Reactive Resume JSON export, edited in the UI (a PDF also works, text only)
+resume = "data/resume.json"        # Reactive Resume JSON export, edited in the UI
 photo = "data/resume-photo.png"    # used by the PDF export when the JSON's picture isn't hidden
 model = "claude-opus-5-5"   # writing quality matters here; classification stays on Haiku
 effort = "high"

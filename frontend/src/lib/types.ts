@@ -22,7 +22,7 @@ export type PostingDetail = {
   user_label: Label | null; user_note: string | null; user_label_at: string | null
   fit: Fit | null; score: number | null; payload: Verdict | null
   also_posted_at: string[]; application: string[]; can_draft: boolean; additional_info: string
-  tailored_resume: boolean; tailoring: { tailor: boolean; why: string } | null
+  tailored_resume: boolean; pending_changes: number
 }
 
 export type Busy = { running: boolean; job_id: string | null; pid: number | null; where: 'ui' | 'cli' | null }
@@ -99,3 +99,12 @@ export const ago = (iso: string | null | undefined) => {
 }
 export const clock = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '–'
+
+export type ResumeChange = {
+  id: string; ref: string; action: string; field: string; original: string; text: string
+  risk: 'safe' | 'stretch'; why: string; unbacked: string[]; label: string; applies: boolean
+}
+export type ReviewComment = { id: string; ref: string; quote: string; text: string }
+export type Turn = { role: 'draft' | 'you' | 'claude'; at: string; changes?: number; comments?: ReviewComment[]
+  instruction?: string; reply?: string; cover_letter?: boolean; unbacked?: string[] }
+export type Review = { changes: ResumeChange[]; comments: ReviewComment[]; turns: Turn[]; session: boolean; tailored: boolean }

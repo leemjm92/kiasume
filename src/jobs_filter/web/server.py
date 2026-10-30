@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import uuid
 import sys
 from collections.abc import Iterator
 from typing import Any, Literal
@@ -21,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import applications, resume
+from .. import applications, resume, tailor
 from ..config import ROOT, load_config, resolve
 from ..linkedin_session import STATE_KEY, lock_path
 from ..locks import PidLock, classify_lock, fetch_lock, other_processes
@@ -60,6 +61,29 @@ class ExtraBody(BaseModel):
 class ResumeBody(BaseModel):
     id: str | None = None  # None = the master resume, else that posting's tailored copy
     resume: dict[str, Any]
+
+
+class ChangeBody(BaseModel):
+    id: str
+    change_id: str | None = None  # None = every pending change
+    action: Literal["accept", "reject"]
+
+
+class CommentBody(BaseModel):
+    id: str
+    ref: str = ""
+    quote: str = ""
+    text: str
+
+
+class CommentDeleteBody(BaseModel):
+    id: str
+    comment_id: str
+
+
+class ReviseBody(BaseModel):
+    id: str
+    instruction: str = ""
 
 
 class TailorBody(BaseModel):
@@ -131,9 +155,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         d["can_draft"] = r["user_label"] in applications.ELIGIBLE_LABELS
         d["additional_info"] = applications.load_extra(cfg, id)
         d["tailored_resume"] = applications.tailored_path(cfg, id).exists()
-        draft_json = applications.app_dir(cfg, id) / "draft.json"
-        d["tailoring"] = (json.loads(draft_json.read_text())["draft"].get("tailored_resume")
-                          if draft_json.exists() else None)
+        d["pending_changes"] = len(applications.load_changes(cfg, id))
         return d
 
     @app.post("/api/label")
@@ -216,6 +238,8 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
     def draft(body: DraftBody, s: Store = Depends(store)) -> dict[str, Any]:
         if (existing := jobs.running("draft", body.id)) is not None:
             return existing.snapshot(include_items=False)
+        if jobs.running("revise", body.id) is not None:
+            raise HTTPException(409, "Claude is still revising this application; wait for it to finish")
         r = s.get(body.id)
         if r is None:
             raise HTTPException(404, f"no posting {body.id}")
@@ -234,6 +258,97 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
             return str(out)
 
         return jobs.start_job("draft", run, meta={"key": body.id}).snapshot(include_items=False)
+
+    @app.post("/api/revise")
+    def revise(body: ReviseBody, s: Store = Depends(store)) -> dict[str, Any]:
+        if (existing := jobs.running("revise", body.id)) is not None:
+            return existing.snapshot(include_items=False)
+        if jobs.running("draft", body.id) is not None:
+            raise HTTPException(409, "a draft is still running for this posting; wait for it to finish")
+        if s.get(body.id) is None:
+            raise HTTPException(404, f"no posting {body.id}")
+        if not applications.load_comments(cfg, body.id) and not body.instruction.strip():
+            raise HTTPException(400, "add a comment or an instruction first")
+
+        def run(job: jobs.Job) -> Any:
+            job.emit({"type": "start", "done": 0, "total": 1})
+            st = Store(db_path)
+            try:
+                out = applications.revise_application(cfg, st, body.id, body.instruction)
+            finally:
+                st.close()
+            job.emit({"type": "revised", "done": 1, "total": 1, **out})
+            return out
+
+        return jobs.start_job("revise", run, meta={"key": body.id}).snapshot(include_items=False)
+
+    # -- review: proposed resume changes, comments, the conversation ---------------------------
+
+    def review_state(id: str) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+        try:
+            working = applications.working_copy(cfg, id)
+        except FileNotFoundError as e:
+            raise HTTPException(404, f"no resume at {resume.master_path(cfg)}; put your Reactive Resume "
+                                     "JSON export there") from e
+        return working, applications.load_changes(cfg, id), applications.load_comments(cfg, id)
+
+    @app.get("/api/application/review")
+    def review(id: str) -> dict[str, Any]:
+        working, changes, comments = review_state(id)
+        _, applied = tailor.proposed(working, changes)
+        session = applications.load_session(cfg, id)
+        return {
+            "changes": [{k: c.get(k) for k in ("id", "ref", "action", "field", "original", "text", "risk", "why",
+                                                "unbacked")}
+                        | {"label": tailor.label(c, working), "applies": applied[c["id"]]} for c in changes],
+            "comments": comments,
+            "turns": session.get("turns", []) if session else [],
+            "session": bool(session),
+            "tailored": applications.tailored_path(cfg, id).exists(),
+        }
+
+    @app.get("/api/application/review/html", response_class=Response)
+    def review_html(id: str, page: str = "a4") -> Response:
+        if page not in resume.PAGES:
+            raise HTTPException(400, f"page must be one of {resume.PAGES}")
+        working, changes, comments = review_state(id)
+        prop, marks = tailor.review_marks(working, changes, comments)
+        return Response(resume.render_html(prop, page, resume.photo_path(cfg), marks), media_type="text/html")
+
+    @app.post("/api/application/change")
+    def change(body: ChangeBody) -> dict[str, Any]:
+        working, changes, _ = review_state(body.id)
+        targets = [c for c in changes if body.change_id in (None, c["id"])]
+        if body.change_id and not targets:
+            raise HTTPException(404, "no such change (refresh the page)")
+        skipped = []
+        if body.action == "accept":
+            for c in targets:
+                try:
+                    working = tailor.accept(working, [c], c["id"])
+                except ValueError as e:
+                    if body.change_id:
+                        raise HTTPException(409, str(e)) from e
+                    skipped.append(c["id"])
+            resume.save(applications.tailored_path(cfg, body.id), working)
+        done = {c["id"] for c in targets} - set(skipped)
+        applications.save_changes(cfg, body.id, [c for c in changes if c["id"] not in done])
+        return {"done": len(done), "skipped": len(skipped)}
+
+    @app.post("/api/application/comment")
+    def comment(body: CommentBody) -> dict[str, Any]:
+        if not body.text.strip():
+            raise HTTPException(400, "empty comment")
+        comments = applications.load_comments(cfg, body.id)
+        new = {"id": uuid.uuid4().hex[:8], "ref": body.ref, "quote": body.quote[:500], "text": body.text.strip()}
+        applications.save_comments(cfg, body.id, [*comments, new])
+        return new
+
+    @app.post("/api/application/comment/delete")
+    def delete_comment(body: CommentDeleteBody) -> dict[str, Any]:
+        comments = applications.load_comments(cfg, body.id)
+        applications.save_comments(cfg, body.id, [c for c in comments if c["id"] != body.comment_id])
+        return {"deleted": body.comment_id}
 
     # -- application files ---------------------------------------------------------
 
@@ -292,7 +407,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         return {"saved": True}
 
     @app.post("/api/resume/tailor")
-    def tailor(body: TailorBody, s: Store = Depends(store)) -> dict[str, Any]:
+    def start_tailored(body: TailorBody, s: Store = Depends(store)) -> dict[str, Any]:
         """Start a tailored copy for a posting from the master, by hand (no model involved)."""
         if s.get(body.id) is None:
             raise HTTPException(404, f"no posting {body.id}")

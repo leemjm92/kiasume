@@ -15,11 +15,11 @@ back into Reactive Resume. Its data model is Reactive Resume's (MIT, (c) Amruth 
 from __future__ import annotations
 
 import base64
-import copy
 import html
 import json
 import re
 from datetime import datetime
+from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -165,64 +165,85 @@ def to_text(data: dict[str, Any], include_hidden: bool = True) -> str:
     return "\n".join(x for x in out).strip()
 
 
-# -- tailoring --------------------------------------------------------------------------------------
+# -- description lines ----------------------------------------------------------------------------
+# A description as a list of lines: ("p", html) starts a paragraph, ("pbr", html) continues it after
+# a <br>, ("ul" | "ol", html) is a list item. Rebuilding gives Reactive Resume's own markup back.
 
-def _find(data: dict[str, Any], ref: str) -> dict[str, Any] | None:
-    key, _, n = ref.strip("[] ").rpartition(".")
-    sec = dict(sections(data)).get(key)
-    if not sec or not n.isdigit() or not 1 <= int(n) <= len(sec.get("items", [])):
-        return None
-    return sec["items"][int(n) - 1]
+Block = tuple[str, str]
+_BLOCK = re.compile(r"<p(?:\s[^>]*)?>(.*?)</p>|<(ul|ol)(?:\s[^>]*)?>(.*?)</\2>", re.S)
 
 
-def replace_line(fragment: str, original: str, rewrite: str) -> str | None:
-    """Swap the paragraph / list item / <br> line whose text is `original`; None if absent."""
-    want = _norm(original)
-    if not want:
-        return None
-    # Smallest blocks first so "<li><p>x</p></li>" swaps the inner text only.
-    for m in re.finditer(r"(<(p|li)[^>]*>)((?:(?!<(?:/?p|/?li|ul|ol)\b).)*?)(</\2>)", fragment, re.S):
-        segs = re.split(r"(<br\s*/?>)", m.group(3))
-        for j, seg in enumerate(segs):
-            if _norm(seg) == want:
-                segs[j] = html.escape(rewrite, quote=False)
-                return fragment[:m.start(3)] + "".join(segs) + fragment[m.end(3):]
-    return None
-
-
-def apply_tailoring(master: dict[str, Any], draft: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
-    """A per-posting copy of the master with the draft's changes; returns (copy, changes not applied)."""
-    data = copy.deepcopy(master)
-    t = draft.get("tailored_resume") or {}
-    skipped: list[str] = []
-    if t.get("headline"):
-        data["basics"]["headline"] = t["headline"]
-    if t.get("use_tailored_summary") and draft.get("tailored_summary"):
-        data.setdefault("summary", {})["content"] = f"<p>{html.escape(draft['tailored_summary'], quote=False)}</p>"
-    for b in draft.get("bullet_edits", []):
-        if b.get("risk") != "safe":
-            continue  # stretches stay in resume-edits.md for you to decide
-        targets = [it for it in [_find(data, b.get("ref", ""))] if it] or [
-            it for _, sec in sections(data) for it in sec.get("items", [])]
-        for it in targets:
-            new = replace_line(it.get("description", ""), b["original"], b["rewrite"])
-            if new is not None:
-                it["description"] = new
-                break
+def parse_blocks(fragment: str) -> list[Block] | None:
+    """None if the markup is something this doesn't model (nested lists, tables...)."""
+    s = (fragment or "").strip()
+    if not s:
+        return []
+    if not s.startswith("<"):
+        s = f"<p>{s}</p>"
+    out: list[Block] = []
+    pos = 0
+    for m in _BLOCK.finditer(s):
+        if s[pos:m.start()].strip():
+            return None
+        pos = m.end()
+        if m.group(2):
+            for li in re.findall(r"<li(?:\s[^>]*)?>(.*?)</li>", m.group(3), re.S):
+                inner = li.strip()
+                one = re.fullmatch(r"<p(?:\s[^>]*)?>(.*?)</p>", inner, re.S)
+                out.append((m.group(2), one.group(1) if one and "<p" not in one.group(1) else inner))
         else:
-            skipped.append(f"{b.get('ref') or '?'}: {b['original']}")
-    for ref, hidden in [*((r, True) for r in t.get("hide", [])), *((r, False) for r in t.get("show", []))]:
-        if (it := _find(data, ref)) is not None:
-            it["hidden"] = hidden
-        else:
-            skipped.append(f"{'hide' if hidden else 'show'} {ref}: no such item")
-    if order := [k for k in t.get("section_order", []) if k in section_order(data)]:
-        pages = data.setdefault("metadata", {}).setdefault("layout", {}).setdefault("pages", [{"main": [], "sidebar": []}])
-        rest = [k for k in pages[0].get("main", []) if k not in order]
-        pages[0]["main"] = [*order, *rest]
-        for p in pages[1:]:
-            p["main"] = [k for k in p.get("main", []) if k not in order]
-    return data, skipped
+            for k, line in enumerate(re.split(r"<br\s*/?>", m.group(1))):
+                out.append(("p" if k == 0 else "pbr", line))
+    return out if not s[pos:].strip() else None
+
+
+def build_blocks(blocks: list[Block] | list[tuple[str, str, str]]) -> str:
+    """Inverse of parse_blocks. A third element, if present, is extra attributes (review markup)."""
+    out: list[str] = []
+    i = 0
+    while i < len(blocks):
+        kind = blocks[i][0]
+        j = i + 1
+        if kind in ("ul", "ol"):
+            while j < len(blocks) and blocks[j][0] == kind:
+                j += 1
+            lis = []
+            for b in blocks[i:j]:
+                attrs = b[2] if len(b) > 2 else ""
+                inner = b[1] if attrs or b[1].lstrip().startswith("<p") else f"<p>{b[1]}</p>"
+                lis.append(f"<li{attrs}>{inner}</li>")
+            out.append(f"<{kind}>{''.join(lis)}</{kind}>")
+        else:  # a paragraph and the <br> lines that continue it
+            while j < len(blocks) and blocks[j][0] == "pbr":
+                j += 1
+            lines = [f"<span{b[2]}>{b[1]}</span>" if len(b) > 2 and b[2] else b[1] for b in blocks[i:j]]
+            out.append(f"<p>{'<br>'.join(lines)}</p>")
+        i = j
+    return "".join(out)
+
+
+def block_text(inner: str) -> str:
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", inner or ""))).strip()
+
+
+def item_by_id(data: dict[str, Any], item_id: str) -> dict[str, Any] | None:
+    return next((it for _, sec in sections(data) for it in sec.get("items", []) if it.get("id") == item_id), None)
+
+
+def item_refs(data: dict[str, Any]) -> dict[str, str]:
+    """item id -> ref as used in to_text ("experience.1")."""
+    return {it["id"]: f"{key}.{n}" for key, sec in sections(data)
+            for n, it in enumerate(sec.get("items", []), 1) if it.get("id")}
+
+
+@dataclass
+class Marks:
+    """Review overlay for the posting workspace: diff markup, and click targets for comments."""
+    fields: dict[tuple[str, str], str] = field(default_factory=dict)  # (item id | "basics", field) -> html
+    desc: dict[str, str] = field(default_factory=dict)  # item id | "summary" -> html
+    items: dict[str, tuple[str, str]] = field(default_factory=dict)  # item id -> (css class, change id)
+    sections: dict[str, tuple[str, str]] = field(default_factory=dict)  # section key -> (css class, change id)
+    banners: list[str] = field(default_factory=list)  # html shown above the resume (e.g. a new section order)
 
 
 # -- rendering -----------------------------------------------------------------------------------------
@@ -289,50 +310,76 @@ def _link(url: str, text: str) -> str:
     return f'<a href="{_e(href)}">{_e(text or url)}</a>'
 
 
-def _item(kind: str, it: dict[str, Any], level_style: str) -> str:
-    period = str(it.get("period") or it.get("date") or "").strip()
-    title = item_title(it)
+def _q(text: str) -> str:
+    """A click target in the review view: the line's text, quoted back in comments."""
+    return f' data-quote="{html.escape(text)}"'
+
+
+def _item(kind: str, it: dict[str, Any], level_style: str, marks: Marks | None = None, ref: str = "") -> str:
+    iid = it.get("id", "")
     get = lambda f: str(it.get(f) or "").strip()  # noqa: E731
+
+    def pick(fields: tuple[str, ...]) -> tuple[str, str]:  # first non-empty field -> (field, value)
+        return next(((f, get(f)) for f in fields if get(f)), (fields[0], ""))
+
+    when = pick(("period", "date"))
     if kind == "experience":
-        name, right, sub, sub_right = get("company"), period, get("position"), get("location")
+        name, right, sub, sub_right = ("company", get("company")), when, ("position", get("position")), \
+            ("location", get("location"))
     elif kind == "education":
-        name, right, sub, sub_right = get("school"), get("degree"), get("area"), period
+        name, right, sub, sub_right = ("school", get("school")), ("degree", get("degree")), ("area", get("area")), when
     else:
-        sub = next((get(f) for f in SUBTITLE_FIELDS if get(f) and get(f) != title), "")
-        name, right, sub_right = title, period, ""
-    bold = bool(name)
-    if not name and sub:  # e.g. a second role at the same employer: the role leads, unbolded
-        name, sub = sub, ""
-        if not right:
-            right, sub_right = sub_right, ""
+        name = pick(TITLE_FIELDS)
+        sub = next(((f, get(f)) for f in SUBTITLE_FIELDS if get(f) and f != name[0] and get(f) != name[1]), ("", ""))
+        right, sub_right = when, ("", "")
+    bold = bool(name[1])
+    if not name[1] and sub[1]:  # e.g. a second role at the same employer: the role leads, unbolded
+        name, sub = sub, ("", "")
+        if not right[1]:
+            right, sub_right = sub_right, ("", "")
     url = it.get("website") or it.get("url") or {}
     url = url.get("url", "") if isinstance(url, dict) else str(url)
 
-    def row(left: str, rgt: str, cls: str = "row", left_html: str | None = None) -> str:
-        return f'<div class="{cls}"><span>{left_html or _e(left)}</span><span class="right">{_e(rgt)}</span></div>'
+    def h(fv: tuple[str, str]) -> str:  # a field's html: diff markup in review, else the plain value
+        return marks.fields.get((iid, fv[0])) or _e(fv[1]) if marks else _e(fv[1])
+
+    def row(left: str, rgt: str, cls: str = "row") -> str:
+        return f'<div class="{cls}"><span>{left}</span><span class="right">{rgt}</span></div>'
 
     icon = _icon(it.get("icon")) if kind == "skills" else ""
+    marked_name = bool(marks and (iid, name[0]) in marks.fields)
     head = []
-    if name or right:
-        head.append(row(name, right, "row title" if bold else "row", icon + (_link(url, name) if url else _e(name))))
-    if sub or sub_right:
-        head.append(row(sub, sub_right))
+    if name[1] or right[1]:
+        left = _link(url, name[1]) if url and not marked_name else h(name)
+        head.append(row(icon + left, h(right), "row title" if bold else "row"))
+    if sub[1] or sub_right[1]:
+        head.append(row(h(sub), h(sub_right)))
     if kind == "education" and get("grade"):
-        head.append(row(get("grade"), get("location")))
+        head.append(row(h(("grade", get("grade"))), h(("location", get("location")))))
     if get("proficiency"):
-        head.append(row(get("proficiency"), ""))
+        head.append(row(h(("proficiency", get("proficiency"))), ""))
     body = ""
     if it.get("keywords"):
-        body += f'<div class="keywords">{_e(", ".join(it["keywords"]))}</div>'
+        kw = marks.fields.get((iid, "keywords")) if marks else None
+        body += f'<div class="keywords">{kw or _e(", ".join(it["keywords"]))}</div>'
     if it.get("level"):
         dots = "".join(f'<span class="dot{" on" if i < int(it["level"]) else ""}"></span>' for i in range(5))
         body += f'<div class="level {level_style}">{dots}</div>'
-    if it.get("description"):
-        body += f'<div class="desc">{sanitize(it["description"])}</div>'
-    return f'<div class="item">{"".join(head)}{body}</div>'
+    desc = marks.desc.get(iid) if marks else None
+    if desc or it.get("description"):
+        body += f'<div class="desc">{desc or sanitize(it["description"])}</div>'
+    if not marks:
+        return f'<div class="item">{"".join(head)}{body}</div>'
+    cls, change = marks.items.get(iid, ("", ""))
+    extra = f' data-change="{change}"' if change else ""
+    return (f'<div class="item {cls}" data-ref="{ref}"{_q(item_title(it) or ref)}{extra}>'
+            f'{"".join(head)}{body}</div>')
 
 
-def render_html(data: dict[str, Any], page: str = "a4", photo: Path | None = None) -> str:
+def render_html(data: dict[str, Any], page: str = "a4", photo: Path | None = None,
+                marks: Marks | None = None) -> str:
+    """The resume as one HTML page. With `marks`, the review view: diff markup, click targets for
+    comments and a small script that reports clicks to the workspace page around the iframe."""
     if page not in PAGES:
         raise ValueError(f"page must be one of {PAGES}")
     meta = data.get("metadata", {})
@@ -362,33 +409,42 @@ def render_html(data: dict[str, Any], page: str = "a4", photo: Path | None = Non
     photo_uri = _photo_uri(data, photo)
     size = (data.get("picture") or {}).get("size", 80)
     img = f'<img class="photo" src="{photo_uri}" style="width:{size}pt" alt="">' if photo_uri else ""
-    headline = f'<div class="headline">{_e(b["headline"])}</div>' if b.get("headline") else ""
+    bm = (lambda f: marks.fields.get(("basics", f))) if marks else (lambda f: None)  # noqa: E731
+    headline = (f'<div class="headline">{bm("headline") or _e(b["headline"])}</div>'
+                if b.get("headline") or bm("headline") else "")
     links = "".join(f"<span>{c}</span>" for c in contacts)
-    header = (f'<header>{img}<div><h1>{_e(b.get("name"))}</h1>{headline}'
+    review = f' data-ref="basics"{_q(b.get("name") or "")}' if marks else ""
+    header = (f'<header{review}>{img}<div><h1>{bm("name") or _e(b.get("name"))}</h1>{headline}'
               f'<div class="contacts">{links}</div></div></header>')
 
-    parts = [header]
+    parts = [f'<div class="banner">{x}</div>' for x in (marks.banners if marks else [])] + [header]
     summary = data.get("summary") or {}
     order = section_order(data)
     named = dict(sections(data))
     for key in order:
+        sec_cls, sec_change = marks.sections.get(key, ("", "")) if marks else ("", "")
+        sec_attrs = f' class="{sec_cls}" data-change="{sec_change}"' if sec_change else ""
         if key == "summary":
-            if summary.get("content") and not summary.get("hidden") and html_to_lines(summary["content"]):
-                parts.append(f'<section><h2>{_e(summary.get("title") or "Summary")}</h2>'
-                             f'<div class="desc">{sanitize(summary["content"])}</div></section>')
+            content = (marks.desc.get("summary") if marks else None) or sanitize(summary.get("content", ""))
+            if html_to_lines(content) and (not summary.get("hidden") or sec_change):
+                ref = ' data-ref="summary"' if marks else ""
+                parts.append(f'<section{sec_attrs}{ref}><h2>{_e(summary.get("title") or "Summary")}</h2>'
+                             f'<div class="desc">{content}</div></section>')
             continue
         sec = named.get(key)
-        if not sec or sec.get("hidden"):
+        if not sec or (sec.get("hidden") and not sec_change):
             continue
-        items = [it for it in sec.get("items", []) if not it.get("hidden")]
+        items = [it for it in sec.get("items", []) if not it.get("hidden") or (marks and it.get("id") in marks.items)]
         if not items:
             continue
         kind = sec.get("type", key) if key not in data.get("sections", {}) else key
         level_style = design.get("level", {}).get("type", "circle")
         cols = max(1, int(sec.get("columns") or 1))
-        parts.append(f'<section><h2>{_e(section_title(key, sec))}</h2>'
+        refs = item_refs(data) if marks else {}
+        parts.append(f'<section{sec_attrs}><h2>{_e(section_title(key, sec))}</h2>'
                      f'<div class="items" style="grid-template-columns:repeat({cols},1fr)">'
-                     + "".join(_item(kind, it, level_style) for it in items) + "</div></section>")
+                     + "".join(_item(kind, it, level_style, marks, refs.get(it.get("id", ""), "")) for it in items)
+                     + "</div></section>")
 
     page_css = (f"@page{{size:A4;margin:{my}pt {mx}pt}} body{{margin:0}} "
                 f"@media screen{{body{{padding:{my}pt {mx}pt}}}}" if page == "a4"
@@ -430,10 +486,42 @@ h2{{color:var(--primary);font-weight:600;font-size:{body_t.get('fontSize', 10) *
 .level.square .dot,.level.rectangle .dot{{border-radius:1pt}}
 .dot.on{{background:var(--primary)}}
 {custom_css.get('value', '') if custom_css.get('enabled') else ''}
+{REVIEW_CSS if marks else ''}
 """
     title = f"{b.get('name') or 'Resume'}"
     return (f'<!doctype html><html lang="{_e(pg.get("locale", "en"))}"><head><meta charset="utf-8">'
-            f"<title>{_e(title)}</title><style>{css}</style></head><body><main>{''.join(parts)}</main></body></html>")
+            f"<title>{_e(title)}</title><style>{css}</style></head><body><main>{''.join(parts)}</main>"
+            f"{REVIEW_SCRIPT if marks else ''}</body></html>")
+
+
+REVIEW_CSS = """
+ins.a{background:#dcfce7;color:#14532d;text-decoration:none;border-radius:2px}
+del.d{background:#fee2e2;color:#7f1d1d;border-radius:2px}
+.blk-add{background:#dcfce7;color:#14532d} .blk-del{background:#fee2e2;color:#7f1d1d;text-decoration:line-through}
+.item.will-hide{opacity:.5;text-decoration:line-through;background:#fee2e2}
+.item.will-show,section.will-show{background:#dcfce7}
+section.will-hide{opacity:.5;text-decoration:line-through}
+[data-quote]{cursor:pointer;border-radius:2px}
+[data-quote]:hover{outline:1px dashed #94a3b8;outline-offset:1px}
+[data-change]{cursor:pointer}
+.commented{box-shadow:inset 3px 0 0 #eab308;background-color:#fef9c3}
+.picked{outline:2px solid #3b82f6 !important;outline-offset:1px}
+.banner{font:9pt system-ui,sans-serif;background:#f1f5f9;border-radius:4px;padding:4pt 6pt;margin-bottom:6pt}
+"""
+
+# Clicks go to the page around the iframe, which shows accept / reject / comment there.
+REVIEW_SCRIPT = """<script>
+document.addEventListener('click', e => {
+  if (e.target.closest('a')) e.preventDefault()
+  const t = e.target.closest('[data-quote]')
+  document.querySelectorAll('.picked').forEach(x => x.classList.remove('picked'))
+  if (!t) { parent.postMessage({ type: 'jf-pick', ref: null }, location.origin); return }
+  t.classList.add('picked')
+  const ch = e.target.closest('[data-change]'), it = t.closest('[data-ref]'), r = t.getBoundingClientRect()
+  parent.postMessage({ type: 'jf-pick', ref: it ? it.dataset.ref : '', quote: t.dataset.quote,
+    change: ch ? ch.dataset.change : null, x: r.left, y: r.bottom, w: r.width }, location.origin)
+})
+</script>"""
 
 
 CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")

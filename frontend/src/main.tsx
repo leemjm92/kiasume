@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { initTheme } from '@/hooks/use-theme'
-import App from './App'
+import { Root } from './Root'
 import './index.css'
 
 initTheme()
@@ -17,7 +17,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <TooltipProvider delayDuration={300}>
-        <App />
+        <Root />
         <Toaster position="top-center" />
       </TooltipProvider>
     </QueryClientProvider>
