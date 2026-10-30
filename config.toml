@@ -1,0 +1,330 @@
+# jobs-filter configuration. Everything you'd normally want to tweak lives here
+# or in profile.md.
+
+[run]
+# Honest, identifiable UA. (careers.gov.sg 403s bare `curl/x` UAs; this one is accepted.)
+user_agent = "Mozilla/5.0 (compatible; jobs-filter/0.1; personal job search)"
+db_path = "data/jobs.db"
+reports_dir = "data/reports"
+
+# ---------------------------------------------------------------------------
+# Rate limits. Defaults apply to every host; override per host below.
+# A host that returns 403/999 (blocked), or 429 three times in a row, is left
+# alone for the rest of the run - and for `cooldown_h` hours after that, if set.
+# robots.txt (incl. Crawl-delay) is always honoured except where a source
+# explicitly opts out (LinkedIn, see below).
+# ---------------------------------------------------------------------------
+[rate_limit]
+min_interval_s = 2.0     # minimum gap between requests to the same host
+jitter_s = 1.0           # + random 0..jitter_s
+max_requests = 150       # hard per-host budget per run
+max_retries = 4          # on 429/5xx, honouring Retry-After
+max_backoff_s = 60.0
+trip_after_429s = 3
+timeout_s = 20.0
+
+[rate_limit.hosts."api.mycareersfuture.gov.sg"]
+min_interval_s = 1.5
+max_requests = 250
+
+[rate_limit.hosts."jobs.careers.gov.sg"]
+min_interval_s = 3.0
+jitter_s = 2.0
+max_requests = 120
+
+# As conservative as it gets: 9-18s between requests, a 30-120s pause on ~1 in
+# 5 requests, no retries of any kind, stop on the first 429, and stay away for
+# 48h after any 429 / 403 / 999 / login-wall redirect.
+[rate_limit.hosts."www.linkedin.com"]
+min_interval_s = 9.0
+jitter_s = 9.0
+pause_prob = 0.2
+pause_min_s = 30.0
+pause_max_s = 120.0
+max_requests = 25
+max_retries = 0
+trip_after_429s = 1
+cooldown_h = 48.0
+
+# ---------------------------------------------------------------------------
+# Rule filters, applied before any detail fetch or LLM call. Regexes, case-
+# insensitive. Sources can override any of these under [sources.X.filters].
+# Postings are never rejected for age (set max_age_days to change that).
+# After editing, `uv run jobs-filter refilter` re-checks stored rejects.
+# ---------------------------------------------------------------------------
+[filters]
+title_exclude = [
+    '\bintern(ship)?\b', '\btrainee\b', '\bapprentice', 'fresh grad',
+    '\bsales\b(?!\s*engineer)', 'account (executive|manager)', 'business development',
+    'recruit', 'talent acquisition', '\bhr\b', 'human resource', 'marketing', 'copywriter',
+    'accountant', '\baudit', 'paralegal', 'counsel', 'nurse', 'teacher', 'customer service',
+    'technician', 'driver', '\bchef\b', 'admin(istrative)? (assistant|executive|officer)',
+    '\bvp\b', 'vice president', '\bdirector\b',
+]
+
+# ---------------------------------------------------------------------------
+# Sources
+# ---------------------------------------------------------------------------
+[sources.mcf]
+enabled = true
+page_size = 50
+max_pages = 2
+max_details_per_run = 120
+# min_salary = 6000        # monthly SGD; MCF filters server-side (hidden-salary posts are kept)
+queries = [
+    "AI engineer",
+    "LLM engineer",
+    "generative AI",
+    "AI agent",
+    "machine learning engineer",
+    "MLOps",
+    "applied AI",
+    "forward deployed engineer",
+    "solutions engineer AI",
+    "AI solutions architect",
+    "AI platform engineer",
+    "developer productivity",
+    "internal tools engineer",
+    "python software engineer",
+    "AI technologist",
+]
+
+[sources.careers_gov]
+enabled = true
+max_details_per_run = 60
+# One request lists every public-sector job, so filter titles hard before fetching details.
+[sources.careers_gov.filters]
+title_include = [
+    '\bai\b', 'artificial intelligence', 'machine learning', '\bml\b', 'llm', 'gen(erative)?\s*ai',
+    'data scien', 'software', 'developer', 'full.?stack', 'back.?end', 'platform', 'devops', 'mlops',
+    'technologist', 'solution(s)? (architect|engineer)', 'product engineer', 'digital', 'automation',
+    'data engineer', 'cloud', 'agent',
+]
+
+[sources.ats]
+enabled = true
+[sources.ats.filters]
+# Kept outright:
+location_include = [
+    'singapore', '\bapac\b', '\bapj\b', 'asia.?pacific', 'southeast asia',
+    'anywhere', 'worldwide', '\bglobal\b',
+]
+# Kept only because remote (e.g. "Remote - USA", "San Francisco / Remote"); the
+# description must then not restrict hiring to specific countries (remote_exclude),
+# and the classifier judges what's left (remote_eligibility).
+remote_location = ['remote', 'distributed', 'work from home']
+# Remote tied to a named place ("Remote - USA", "Remote Germany", "San Francisco /
+# Remote", "US-Remote") almost always means remote within that country, so only a
+# bare "Remote" location is kept - unless the description says they hire globally.
+remote_location_exclude = [
+    '^(?!\s*(?:fully\s+|100%\s+)?(?:remote|distributed|work from home)\s*$)',
+]
+remote_rescue = [
+    'anywhere in the world', 'work from anywhere', 'from any country', 'any time\s*zone',
+    '(?:hire|hiring|employ) (?:globally|worldwide|internationally|in (?:over )?\d+ countries)',
+    'fully distributed', 'employer of record',
+    '(?:apac|asia[- ]pacific|singapore|sgt|gmt\+8|utc\+8) time\s*zones?',
+]
+# Description phrases that restrict a remote role to other countries.
+remote_exclude = [
+    'must (?:currently )?(?:be |)(?:reside|live|be based|be located|based|located)\s+(?:in|within)\s+(?!singapore|asia|apac|any\b)',
+    '(?:open|available) to (?:candidates|applicants|residents|people) (?:who are )?(?:based|located|residing) in (?:the )?(?:united states|u\.s|us\b|canada|united kingdom|uk\b|europe|eu\b)',
+    'only considering (?:applicants|candidates) (?:who are )?(?:based|located) in',
+    '(?:must|need to) (?:be (?:legally )?(?:authori[sz]ed|eligible|able) to work|have (?:full-time )?work authori[sz]ation) in the (?:u\.?s|united states|uk|united kingdom|eu|european union)',
+    '(?:u\.?s\.?|united states)\s+work\s+authori[sz]ation\s+(?:is\s+)?required',
+    'located in the (?:mountain|pacific|eastern|central|us|u\.s\.)(?: or (?:mountain|pacific|eastern|central))? time\s*zones?',
+    '(?:role|position) is (?:only )?(?:open|available) (?:to|in) (?:the )?(?:u\.?s\.?(?:-based)?|united states|canada|uk|europe|eu)\b',
+    '\b(?:us|u\.s\.)[- ]based (?:candidates|applicants) only',
+]
+title_include = [
+    '\bai\b', 'machine learning', '\bml\b', 'llm', 'applied', 'forward deployed', 'deployment',
+    'solutions? (engineer|architect)', 'customer engineer', 'software engineer', 'developer',
+    'platform', 'tooling', 'internal tools', 'productivity', 'agent', 'technical account',
+    'full.?stack', 'back.?end', 'research engineer', 'inference',
+]
+# Companies with public boards and Singapore/APAC roles (verified 2026-10-30).
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "anthropic"
+name = "Anthropic"
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "databricks"
+name = "Databricks"
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "stripe"
+name = "Stripe"
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "datadog"
+name = "Datadog"
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "gitlab"
+name = "GitLab"
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "mongodb"
+name = "MongoDB"
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "okta"
+name = "Okta"
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "coinbase"
+name = "Coinbase"
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "twilio"
+name = "Twilio"
+[[sources.ats.companies]]
+ats = "lever"
+slug = "palantir"
+name = "Palantir"
+[[sources.ats.companies]]
+ats = "lever"
+slug = "ninjavan"
+name = "Ninja Van"
+[[sources.ats.companies]]
+ats = "ashby"
+slug = "openai"
+name = "OpenAI"
+[[sources.ats.companies]]
+ats = "ashby"
+slug = "airwallex"
+name = "Airwallex"
+[[sources.ats.companies]]
+ats = "ashby"
+slug = "cohere"
+name = "Cohere"
+[[sources.ats.companies]]
+ats = "ashby"
+slug = "sierra"
+name = "Sierra"
+[[sources.ats.companies]]
+ats = "ashby"
+slug = "langchain"
+name = "LangChain"
+[[sources.ats.companies]]
+ats = "ashby"
+slug = "harvey"
+name = "Harvey"
+[[sources.ats.companies]]
+ats = "ashby"
+slug = "elevenlabs"
+name = "ElevenLabs"
+# Remote-first / global hirers (verified 2026-10-30).
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "canonical"
+name = "Canonical"
+[[sources.ats.companies]]
+ats = "ashby"
+slug = "supabase"
+name = "Supabase"
+[[sources.ats.companies]]
+ats = "ashby"
+slug = "posthog"
+name = "PostHog"
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "mozilla"
+name = "Mozilla"
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "togetherai"
+name = "Together AI"
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "automatticcareers"
+name = "Automattic"
+[[sources.ats.companies]]
+ats = "ashby"
+slug = "menlo"
+name = "Menlo Research"
+[[sources.ats.companies]]
+ats = "ashby"
+slug = "cursor"
+name = "Cursor"
+[[sources.ats.companies]]
+ats = "ashby"
+slug = "replit"
+name = "Replit"
+[[sources.ats.companies]]
+ats = "ashby"
+slug = "linear"
+name = "Linear"
+[[sources.ats.companies]]
+ats = "ashby"
+slug = "deepgram"
+name = "Deepgram"
+[[sources.ats.companies]]
+ats = "ashby"
+slug = "livekit"
+name = "LiveKit"
+[[sources.ats.companies]]
+ats = "ashby"
+slug = "baseten"
+name = "Baseten"
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "wikimedia"
+name = "Wikimedia"
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "brave"
+name = "Brave"
+# Crypto exchanges with many Singapore roles - delete if not your thing.
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "okx"
+name = "OKX"
+[[sources.ats.companies]]
+ats = "greenhouse"
+slug = "binance"
+name = "Binance"
+
+# LinkedIn guest (logged-out) endpoints. Your account is never involved.
+# LinkedIn's robots.txt disallows these paths and its User Agreement forbids
+# automated access - enabled at your request. Runs in sessions via
+# `jobs-filter linkedin-session` (not `fetch`): rounds 5-10 min apart (random),
+# each with 1-3 random queries (next results page, newest first) and 3-8 random
+# detail fetches, until no query turns up anything new and the detail queue is
+# empty. Then nothing until a random time in the next morning's window.
+# Request pacing and the block/cooldown rules are in the host policy above.
+[sources.linkedin]
+enabled = true
+session = true
+ignore_robots = true
+location = "Singapore"
+search_window_days = 7         # LinkedIn's "posted in the last N days" filter
+session_gap_min = [5, 10]      # minutes between rounds
+queries_per_round = [1, 3]
+max_details_per_round = [3, 8]
+max_pages_per_query = 10       # per session; LinkedIn pages hold 10 postings
+max_rounds_per_session = 40
+next_session_window_h = [8, 11]  # next day's session starts at a random local time in this window
+queries = [
+    "AI engineer",
+    "forward deployed engineer",
+    "LLM engineer",
+    "applied AI engineer",
+    "AI solutions architect",
+    "AI platform engineer",
+    "machine learning engineer",
+]
+
+# ---------------------------------------------------------------------------
+# Classifier
+# ---------------------------------------------------------------------------
+[classifier]
+profile = "profile.md"
+# "claude-cli" = your Claude subscription via `claude -p` (no API key needed)
+# "anthropic"  = Anthropic API (needs ANTHROPIC_API_KEY or an `ant auth login` profile)
+backend = "claude-cli"
+model = "claude-haiku-5-5"
+effort = "medium"
+workers = 4
+timeout_s = 300

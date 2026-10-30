@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Collected postings, classifications and reports (personal data)
+data/
+
+# Local drops (resume etc.)
+.orca/
+
+# Personal: describes the candidate (see profile.example.md)
+profile.md
