@@ -115,8 +115,46 @@ def cmd_linkedin_session(args: argparse.Namespace, cfg: dict) -> int:
     return 0
 
 
-PLIST_LABEL = "com.jobsfilter.linkedin"
-PLIST_PATH = Path.home() / "Library/LaunchAgents" / f"{PLIST_LABEL}.plist"
+LAUNCH_AGENTS = Path.home() / "Library/LaunchAgents"
+# launchd jobs: the LinkedIn checker (every 30 min) and the always-on web UI.
+SCHEDULED = {
+    "linkedin": {"label": "com.jobsfilter.linkedin", "args": ["linkedin-session"], "log": "linkedin-session.log",
+                 # Check every 30 min; the command exits at once unless a session is due.
+                 "keys": "<key>StartInterval</key><integer>1800</integer>"},
+    "ui": {"label": "com.jobsfilter.ui", "args": ["ui"], "log": "ui.log",
+           # Start at login, restart if it ever exits (at most every 10s).
+           "keys": "<key>RunAtLoad</key><true/>\n  <key>KeepAlive</key><true/>\n"
+                   "  <key>ThrottleInterval</key><integer>10</integer>"},
+}
+
+
+def plist_path(name: str) -> Path:
+    return LAUNCH_AGENTS / f"{SCHEDULED[name]['label']}.plist"
+
+
+def render_plist(name: str, uv: str, root: Path, log: Path, path_env: str) -> str:
+    job = SCHEDULED[name]
+    args = "".join(f"<string>{a}</string>" for a in job["args"])
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>{job['label']}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{uv}</string><string>run</string><string>--project</string><string>{root}</string>
+    <string>jobs-filter</string>{args}
+  </array>
+  <key>WorkingDirectory</key><string>{root}</string>
+  <!-- launchd's default PATH lacks uv and claude (Rank / Draft need it). -->
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>{path_env}</string></dict>
+  {job['keys']}
+  <key>StandardOutPath</key><string>{log}</string>
+  <key>StandardErrorPath</key><string>{log}</string>
+</dict>
+</plist>
+"""
 
 
 def cmd_schedule(args: argparse.Namespace, cfg: dict) -> int:
@@ -125,41 +163,38 @@ def cmd_schedule(args: argparse.Namespace, cfg: dict) -> int:
 
     from .config import ROOT
 
+    names = [args.only] if args.only else list(SCHEDULED)
     if args.action == "status":
-        print(f"{PLIST_PATH}: {'installed' if PLIST_PATH.exists() else 'not installed'}")
+        for name in names:
+            path = plist_path(name)
+            loaded = subprocess.run(["launchctl", "list", SCHEDULED[name]["label"]],
+                                    capture_output=True).returncode == 0
+            print(f"{name:9} {path}: {'installed' if path.exists() else 'not installed'}"
+                  f"{', loaded' if loaded else ''}")
         return 0
     if args.action == "uninstall":
-        subprocess.run(["launchctl", "unload", str(PLIST_PATH)], check=False)
-        PLIST_PATH.unlink(missing_ok=True)
-        print("removed")
+        for name in names:
+            subprocess.run(["launchctl", "unload", str(plist_path(name))], check=False, capture_output=True)
+            plist_path(name).unlink(missing_ok=True)
+            print(f"{name}: removed")
         return 0
     uv = shutil.which("uv")
     if not uv:
         print("uv not found on PATH")
         return 1
-    log = resolve(cfg["run"].get("db_path", "data/jobs.db")).parent / "linkedin-session.log"
-    PLIST_PATH.parent.mkdir(parents=True, exist_ok=True)
-    PLIST_PATH.write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>{PLIST_LABEL}</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>{uv}</string><string>run</string><string>--project</string><string>{ROOT}</string>
-    <string>jobs-filter</string><string>linkedin-session</string>
-  </array>
-  <key>WorkingDirectory</key><string>{ROOT}</string>
-  <!-- Check every 30 min; the command exits at once unless a session is due. -->
-  <key>StartInterval</key><integer>1800</integer>
-  <key>StandardOutPath</key><string>{log}</string>
-  <key>StandardErrorPath</key><string>{log}</string>
-</dict>
-</plist>
-""")
-    subprocess.run(["launchctl", "unload", str(PLIST_PATH)], check=False, capture_output=True)
-    subprocess.run(["launchctl", "load", str(PLIST_PATH)], check=True)
-    print(f"installed {PLIST_PATH}; log: {log}")
+    dirs = [str(Path(t).parent) for t in (uv, shutil.which("claude")) if t]
+    path_env = ":".join(dict.fromkeys([*dirs, "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin",
+                                       "/usr/sbin", "/sbin"]))
+    data = resolve(cfg["run"].get("db_path", "data/jobs.db")).parent
+    LAUNCH_AGENTS.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        path, log = plist_path(name), data / SCHEDULED[name]["log"]
+        path.write_text(render_plist(name, uv, ROOT, log, path_env))
+        subprocess.run(["launchctl", "unload", str(path)], check=False, capture_output=True)
+        subprocess.run(["launchctl", "load", str(path)], check=True)
+        print(f"{name}: installed {path}; log: {log}")
+    if "ui" in names and not (ROOT / "frontend" / "dist").exists():
+        print("note: frontend not built yet - run (cd frontend && npm install && npm run build)")
     return 0
 
 
@@ -241,8 +276,10 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--status", action="store_true", help="show session state and exit")
     sp.set_defaults(fn=cmd_linkedin_session)
 
-    sp = sub.add_parser("schedule", help="install/remove the launchd job that runs linkedin-session")
+    sp = sub.add_parser("schedule", help="install/remove the launchd jobs: linkedin-session (every 30 min) "
+                                         "and the always-on web UI")
     sp.add_argument("action", choices=["install", "uninstall", "status"])
+    sp.add_argument("--only", choices=list(SCHEDULED), help="just this job (default: both)")
     sp.set_defaults(fn=cmd_schedule)
 
     sp = sub.add_parser("ui", help="web UI for triage, marking, fetch/rank and drafts")

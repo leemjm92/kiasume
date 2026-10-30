@@ -246,3 +246,13 @@ def test_draft_prompt_includes_additional_info_as_a_source(env):
     notes = (out / "notes.md").read_text()
     assert "`40`" not in notes and "`73%`" in notes  # 40 is backed by the user's text, 73% by nothing
 
+
+def test_ui_launchd_job_starts_at_login_and_stays_up():
+    import plistlib
+
+    from jobs_filter.cli import render_plist
+
+    d = plistlib.loads(render_plist("ui", "/bin/uv", Path("/repo"), Path("/repo/data/ui.log"), "/bin").encode())
+    assert d["Label"] == "com.jobsfilter.ui" and d["RunAtLoad"] and d["KeepAlive"]
+    assert d["ProgramArguments"][-2:] == ["jobs-filter", "ui"]  # default bind: 127.0.0.1:18780
+    assert d["StandardOutPath"] == "/repo/data/ui.log" and d["EnvironmentVariables"]["PATH"] == "/bin"

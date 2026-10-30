@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import sys
 from collections.abc import Iterator
 from typing import Any, Literal
 
@@ -299,5 +300,7 @@ def main(cfg: dict[str, Any], host: str, port: int, token: str | None) -> None:
     if host not in ("127.0.0.1", "localhost", "::1") and not token:
         raise SystemExit("binding beyond localhost needs a token: --token or JOBS_FILTER_TOKEN "
                          "(or keep 127.0.0.1 and use `tailscale serve`)")
-    uvicorn.run(create_app(cfg, token=token), host=host, port=port, log_level="info")
+    # Under launchd (stdout is data/ui.log) skip per-request lines: the UI polls /api/status.
+    uvicorn.run(create_app(cfg, token=token), host=host, port=port, log_level="info",
+                access_log=sys.stdout.isatty())
 

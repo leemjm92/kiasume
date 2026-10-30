@@ -27,8 +27,8 @@ All HTTP goes through `src/jobs_filter/http.py`:
   fetches, until nothing new is left; then no LinkedIn until a random time 08:00-11:00 the
   next day. 9-18s between requests plus a 30-120s pause on ~1 in 5; no retries; the first
   429 / 403 / 999 / login-wall redirect stops it and starts a 24h cooldown.
-  `jobs-filter schedule install` adds a launchd job that checks every 30 min and starts a
-  session only when one is due.
+  `jobs-filter schedule install --only linkedin` adds a launchd job that checks every 30 min
+  and starts a session only when one is due.
 - postings already in the DB are never re-fetched; detail fetches are capped per run
   (`max_details_per_run`) and the rest are picked up on the next run
 
@@ -68,8 +68,14 @@ LinkedIn session status, Fetch / Rank buttons with live progress, and applicatio
 
 ```sh
 (cd frontend && npm install && npm run build)   # once, and after frontend changes
-uv run jobs-filter ui                            # http://127.0.0.1:18780
+uv run jobs-filter schedule install --only ui   # always on: http://127.0.0.1:18780
 ```
+
+`schedule install --only ui` adds the launchd agent `com.jobsfilter.ui`: it starts at login,
+is restarted whenever it exits, and logs to `data/ui.log`. After pulling backend changes, restart
+it with `launchctl kickstart -k gui/$(id -u)/com.jobsfilter.ui` (a frontend rebuild needs no
+restart). `schedule status` shows both jobs; `schedule uninstall --only ui` removes it. To run it
+by hand instead (stop the agent first, it holds the port): `uv run jobs-filter ui`.
 
 - Desktop keys: `j`/`k` move, `a` applied, `i` interested, `x` not interested, `r` irrelevant,
   `n` note, `o` open the posting. Marking moves on to the next posting.
@@ -86,6 +92,9 @@ on the Mac and the phone (same pattern as the lfm3 demos, which use port 8767):
 /Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg --https=8780 http://127.0.0.1:18780
 # -> https://<mac-name>.<tailnet>.ts.net:8780/   tailnet-only (off: ... serve --https=8780 off)
 ```
+
+`--bg` makes it persistent: Tailscale restores it after reboots, and together with the launchd
+agent above the UI is reachable whenever the Mac is on. Check with `... Tailscale serve status`.
 
 Alternatively bind to the LAN with a token: `uv run jobs-filter ui --host 0.0.0.0 --token <secret>`,
 then open `http://<mac-ip>:18780/?token=<secret>` once on the phone (it is remembered for 90 days).
