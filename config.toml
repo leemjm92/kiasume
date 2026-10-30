@@ -34,7 +34,7 @@ max_requests = 120
 
 # As conservative as it gets: 9-18s between requests, a 30-120s pause on ~1 in
 # 5 requests, no retries of any kind, stop on the first 429, and stay away for
-# 48h after any 429 / 403 / 999 / login-wall redirect.
+# 24h after any 429 / 403 / 999 / login-wall redirect.
 [rate_limit.hosts."www.linkedin.com"]
 min_interval_s = 9.0
 jitter_s = 9.0
@@ -44,7 +44,7 @@ pause_max_s = 120.0
 max_requests = 25
 max_retries = 0
 trip_after_429s = 1
-cooldown_h = 48.0
+cooldown_h = 24.0
 
 # ---------------------------------------------------------------------------
 # Rule filters, applied before any detail fetch or LLM call. Regexes, case-
@@ -289,8 +289,8 @@ name = "Binance"
 # LinkedIn guest (logged-out) endpoints. Your account is never involved.
 # LinkedIn's robots.txt disallows these paths and its User Agreement forbids
 # automated access - enabled at your request. Runs in sessions via
-# `jobs-filter linkedin-session` (not `fetch`): rounds 5-10 min apart (random),
-# each with 1-3 random queries (next results page, newest first) and 3-8 random
+# `jobs-filter linkedin-session` (not `fetch`): rounds 8-12 min apart (random),
+# each with 2-3 random queries (next results page, newest first) and 6-10 random
 # detail fetches, until no query turns up anything new and the detail queue is
 # empty. Then nothing until a random time in the next morning's window.
 # Request pacing and the block/cooldown rules are in the host policy above.
@@ -300,9 +300,9 @@ session = true
 ignore_robots = true
 location = "Singapore"
 search_window_days = 7         # LinkedIn's "posted in the last N days" filter
-session_gap_min = [5, 10]      # minutes between rounds
-queries_per_round = [1, 3]
-max_details_per_round = [3, 8]
+session_gap_min = [8, 12]      # minutes between rounds
+queries_per_round = [2, 3]
+max_details_per_round = [6, 10]
 max_pages_per_query = 10       # per session; LinkedIn pages hold 10 postings
 max_rounds_per_session = 40
 next_session_window_h = [8, 11]  # next day's session starts at a random local time in this window

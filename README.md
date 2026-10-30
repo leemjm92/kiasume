@@ -22,11 +22,11 @@ All HTTP goes through `src/jobs_filter/http.py`:
 - hard per-host request budget per run
 - retries on 429/5xx with `Retry-After` and capped exponential backoff
 - a 403 / 999 (blocked), or 3 consecutive 429s, stops all traffic to that host for the rest of the run
-- LinkedIn only (`jobs-filter linkedin-session`, not part of `fetch`): rounds 5-10 min
-  apart, each with 1-3 random queries (next page, newest first) and 3-8 random detail
+- LinkedIn only (`jobs-filter linkedin-session`, not part of `fetch`): rounds 8-12 min
+  apart, each with 2-3 random queries (next page, newest first) and 6-10 random detail
   fetches, until nothing new is left; then no LinkedIn until a random time 08:00-11:00 the
   next day. 9-18s between requests plus a 30-120s pause on ~1 in 5; no retries; the first
-  429 / 403 / 999 / login-wall redirect stops it and starts a 48h cooldown.
+  429 / 403 / 999 / login-wall redirect stops it and starts a 24h cooldown.
   `jobs-filter schedule install` adds a launchd job that checks every 30 min and starts a
   session only when one is due.
 - postings already in the DB are never re-fetched; detail fetches are capped per run
