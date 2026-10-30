@@ -1,0 +1,74 @@
+// The triage list. Click (or j/k) selects; on touch screens a row can be swiped:
+// right = interested, left = not interested.
+import { useRef, useState } from 'react'
+import { cn } from '@/lib/utils'
+import { FIT_TONE, LABEL_TEXT, SOURCE_SHORT, type Label, type Posting } from '@/lib/types'
+
+const SWIPE_PX = 90
+
+export function Queue({ items, selected, onSelect, onMark }: {
+  items: Posting[]; selected: string | null; onSelect: (id: string) => void; onMark: (id: string, label: Label) => void
+}) {
+  return (
+    <ul className="divide-y">
+      {items.map(p => <Row key={p.id} p={p} active={p.id === selected} onSelect={onSelect} onMark={onMark} />)}
+    </ul>
+  )
+}
+
+function Row({ p, active, onSelect, onMark }: {
+  p: Posting; active: boolean; onSelect: (id: string) => void; onMark: (id: string, label: Label) => void
+}) {
+  const [dx, setDx] = useState(0)
+  const start = useRef<{ x: number; y: number; swiping: boolean } | null>(null)
+
+  function down(e: React.PointerEvent) {
+    if (e.pointerType !== 'touch') return
+    start.current = { x: e.clientX, y: e.clientY, swiping: false }
+  }
+  function move(e: React.PointerEvent) {
+    const s = start.current
+    if (!s) return
+    const x = e.clientX - s.x, y = e.clientY - s.y
+    if (!s.swiping && Math.abs(x) > 12 && Math.abs(x) > Math.abs(y) * 1.5) s.swiping = true
+    if (s.swiping) setDx(x)
+  }
+  function up() {
+    const s = start.current
+    start.current = null
+    if (s?.swiping && Math.abs(dx) >= SWIPE_PX) onMark(p.id, dx > 0 ? 'interested' : 'not_interested')
+    setDx(0)
+  }
+
+  const hint = dx > 30 ? 'Interested' : dx < -30 ? 'Not interested' : null
+  return (
+    <li className="relative overflow-hidden" ref={el => { if (active && el) el.scrollIntoView({ block: 'nearest' }) }}>
+      {hint && (
+        <div className={cn('absolute inset-0 flex items-center px-5 text-sm font-medium',
+          dx > 0 ? 'justify-start bg-sure/15 text-sure' : 'justify-end bg-muted text-muted-foreground')}>{hint}</div>
+      )}
+      <button type="button" onClick={() => onSelect(p.id)}
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+        style={dx ? { transform: `translateX(${dx}px)` } : undefined}
+        className={cn('relative flex w-full touch-pan-y items-start gap-3 bg-card px-4 py-3 text-left transition-colors',
+          !dx && 'transition-transform', active ? 'bg-accent' : 'hover:bg-accent/50')}>
+        <span className={cn('tabular mt-0.5 flex h-7 w-10 shrink-0 items-center justify-center rounded-md text-sm font-medium', FIT_TONE[p.fit])}>
+          {p.score}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium leading-snug">{p.title}</span>
+          <span className="block truncate text-xs text-muted-foreground">
+            {p.company ?? '?'} · {SOURCE_SHORT[p.source] ?? p.source}{p.salary ? ` · ${p.salary}` : ''}
+          </span>
+        </span>
+        {p.label && (
+          <span className={cn('shrink-0 rounded-md px-1.5 py-0.5 text-[0.7rem]',
+            p.label === 'applied' ? 'bg-pass/15 text-pass' : p.label === 'interested' ? 'bg-sure/10 text-sure'
+              : 'bg-muted text-muted-foreground')}>
+            {LABEL_TEXT[p.label]}
+          </span>
+        )}
+      </button>
+    </li>
+  )
+}

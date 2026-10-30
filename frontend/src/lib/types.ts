@@ -1,0 +1,100 @@
+// Shapes returned by the jobs-filter API (src/jobs_filter/web/server.py).
+
+export type Fit = 'strong' | 'maybe' | 'weak' | 'no'
+export type Label = 'applied' | 'interested' | 'not_interested' | 'irrelevant'
+export type Remote = 'not_remote' | 'eligible' | 'not_eligible' | 'unclear'
+
+export type Posting = {
+  id: string; source: string; url: string; title: string; company: string | null; location: string | null
+  posted_at: string | null; first_seen: string; salary: string | null; fit: Fit; score: number
+  role_type: string | null; remote: Remote | null; summary: string | null; label: Label | null; note: string | null
+}
+
+export type Verdict = {
+  summary: string; reasons: string[]; gaps: string[]; red_flags: string[]; role_type: string
+  seniority_match: string; swe_depth_required: string; remote_eligibility?: Remote; interest_signals: string[]
+  score: number; fit: Fit
+}
+
+export type PostingDetail = {
+  id: string; source: string; url: string; title: string; company: string | null; location: string | null
+  posted_at: string | null; description: string | null; salary: string | null; meta: Record<string, unknown>
+  user_label: Label | null; user_note: string | null; user_label_at: string | null
+  fit: Fit | null; score: number | null; payload: Verdict | null
+  also_posted_at: string[]; application: string[]; can_draft: boolean
+}
+
+export type Busy = { running: boolean; job_id: string | null; pid: number | null; where: 'ui' | 'cli' | null }
+
+export type Status = {
+  counts: Record<string, number>; pending: number; last_runs: Record<string, string>
+  linkedin: {
+    enabled: boolean; queue: number; running_pid: number | null; log_tail: string[]
+    cooldown: { until: string; reason: string } | null
+    state: { active?: boolean; rounds?: number; next_allowed?: string; finish_reason?: string; started?: string
+             queries?: Record<string, { page: number; done: boolean }> }
+  }
+  fetch: Busy; classify: Busy
+}
+
+export type Filters = { fit: Fit[]; source: string; remote: string; view: string; q: string }
+
+export const FIT_LABEL: Record<Fit, string> = { strong: 'Strong', maybe: 'Maybe', weak: 'Weak', no: 'No' }
+export const FIT_TONE: Record<Fit, string> = {
+  strong: 'bg-sure/10 text-sure', maybe: 'bg-unsure/15 text-unsure-foreground dark:text-unsure',
+  weak: 'bg-muted text-muted-foreground', no: 'bg-muted text-muted-foreground/70',
+}
+
+export const LABELS: { value: Label; text: string; key: string }[] = [
+  { value: 'applied', text: 'Applied', key: 'a' },
+  { value: 'interested', text: 'Interested', key: 'i' },
+  { value: 'not_interested', text: 'Not interested', key: 'x' },
+  { value: 'irrelevant', text: 'Irrelevant', key: 'r' },
+]
+export const LABEL_TEXT: Record<Label, string> = Object.fromEntries(LABELS.map(l => [l.value, l.text])) as Record<Label, string>
+
+export const SOURCES = [
+  { value: 'all', text: 'All sources' }, { value: 'mcf', text: 'MyCareersFuture' },
+  { value: 'careers_gov', text: 'Careers@Gov' }, { value: 'ats', text: 'Company boards' },
+  { value: 'linkedin', text: 'LinkedIn' },
+]
+export const SOURCE_SHORT: Record<string, string> = {
+  mcf: 'MCF', careers_gov: 'Careers@Gov', greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', linkedin: 'LinkedIn',
+}
+export const REMOTE = [
+  { value: 'all', text: 'Any work mode' }, { value: 'not_remote', text: 'Onsite / hybrid' },
+  { value: 'eligible', text: 'Remote, eligible' }, { value: 'unclear', text: 'Remote, unclear' },
+  { value: 'not_eligible', text: 'Remote, not eligible' },
+]
+export const VIEWS = [
+  { value: 'unmarked', text: 'To triage' }, { value: 'all', text: 'Everything' },
+  { value: 'applied', text: 'Applied' }, { value: 'interested', text: 'Interested' },
+  { value: 'not_interested', text: 'Not interested' }, { value: 'irrelevant', text: 'Irrelevant' },
+]
+export const ROLE_TEXT: Record<string, string> = {
+  ai_engineering: 'AI engineering', internal_tooling_platform: 'Internal tooling', software_engineering: 'Software',
+  forward_deployed_solutions: 'Forward-deployed', ml_research: 'ML research', data: 'Data',
+  product_or_management: 'Product / mgmt', other: 'Other',
+}
+
+export function postingsQuery(f: Filters) {
+  const p = new URLSearchParams()
+  if (f.fit.length) p.set('fit', f.fit.join(','))
+  if (f.source !== 'all') p.set('source', f.source)
+  if (f.remote !== 'all') p.set('remote', f.remote)
+  if (f.view === 'unmarked') p.set('unmarked', '1')
+  else if (f.view !== 'all') p.set('label', f.view)
+  if (f.q.trim()) p.set('q', f.q.trim())
+  return `/api/postings?${p}`
+}
+
+export const ago = (iso: string | null | undefined) => {
+  if (!iso) return '–'
+  const s = (Date.now() - new Date(iso).getTime()) / 1000
+  if (s < 90) return 'just now'
+  if (s < 5400) return `${Math.round(s / 60)} min ago`
+  if (s < 129600) return `${Math.round(s / 3600)} h ago`
+  return `${Math.round(s / 86400)} d ago`
+}
+export const clock = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '–'

@@ -70,9 +70,11 @@ def now_iso() -> str:
 
 
 class Store:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, check_same_thread: bool = True):
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(path, timeout=30)  # LinkedIn session and classify can overlap
+        # timeout: the LinkedIn session, classify and the UI can overlap. The web UI opens one
+        # connection per request, which FastAPI may hand between worker threads.
+        self.db = sqlite3.connect(path, timeout=30, check_same_thread=check_same_thread)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self._add_column("jobs", "user_label_at", "TEXT")

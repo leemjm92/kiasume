@@ -163,3 +163,46 @@ def test_token_required_beyond_localhost(env):
     fresh = TestClient(create_app(cfg, token="s3cret"))
     assert fresh.get("/api/status", headers={"Authorization": "Bearer nope"}).status_code == 401
     assert fresh.get("/api/status", headers={"Authorization": "Bearer s3cret"}).status_code == 200
+
+
+def _wait(job_id):
+    for _ in range(100):
+        if web_jobs.get_job(job_id).status != "running":
+            return web_jobs.get_job(job_id)
+        time.sleep(0.05)
+    raise AssertionError("job did not finish")
+
+
+def test_fetch_job_reports_per_source_progress(env, monkeypatch):
+    cfg, client = env
+
+    def fake_collect(cfg, store, only=None, on_event=None, should_stop=None):
+        for name in ("mcf", "ats"):
+            on_event({"type": "source_start", "source": name})
+            on_event({"type": "source_done", "source": name, "added": 2})
+        return {}
+
+    monkeypatch.setattr("jobs_filter.web.server.collect", fake_collect)
+    snap = client.post("/api/fetch", json={}).json()
+    job = _wait(snap["id"])
+    assert job.status == "done" and job.done == 2 and job.total == 3  # mcf, careers_gov, ats enabled
+    assert [i["type"] for i in job.items] == ["source_start", "source_done"] * 2
+
+
+def test_fetch_refused_while_cli_fetch_holds_lock(env):
+    from jobs_filter.locks import fetch_lock
+
+    cfg, client = env
+    with fetch_lock(cfg):
+        r = client.post("/api/fetch", json={})
+    assert r.status_code == 409
+
+
+def test_pgrep_pattern_matches_cli_runs_only():
+    import re
+
+    pattern = re.compile(r"jobs-filter (classify|run)( |$)")
+    assert pattern.search("/x/.venv/bin/python3 /x/.venv/bin/jobs-filter classify")
+    assert pattern.search("uv run jobs-filter run --limit 5")
+    assert not pattern.search("/x/.venv/bin/jobs-filter linkedin-session")
+    assert not pattern.search("uv run jobs-filter runner")

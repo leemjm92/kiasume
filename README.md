@@ -61,6 +61,51 @@ Your `mark` verdicts are fed back into the classifier prompt as examples.
 
 Inside Claude Code, `/scrape` runs the pipeline and summarises the digest.
 
+## Web UI
+
+Triage on the desktop or phone: ranked postings, Haiku's reasons and gaps, one-tap marking,
+LinkedIn session status, Fetch / Rank buttons with live progress, and application drafts.
+
+```sh
+(cd frontend && npm install && npm run build)   # once, and after frontend changes
+uv run jobs-filter ui                            # http://127.0.0.1:18780
+```
+
+- Desktop keys: `j`/`k` move, `a` applied, `i` interested, `x` not interested, `r` irrelevant,
+  `n` note, `o` open the posting. Marking moves on to the next posting.
+- Phone: tap a posting for a bottom sheet with large mark buttons, or swipe a row right
+  (interested) / left (not interested).
+- Fetch and Rank run on the server, so they keep going if the phone sleeps. They refuse to
+  start while the same work is already running from the command line (pid locks in `data/`).
+- Frontend dev: `cd frontend && npm run dev` proxies `/api` to a running `jobs-filter ui`.
+
+**On your phone.** The server only listens on 127.0.0.1. With [Tailscale](https://tailscale.com)
+on the Mac and the phone (same pattern as the lfm3 demos, which use port 8767):
+
+```sh
+/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg --https=8780 http://127.0.0.1:18780
+# -> https://<mac-name>.<tailnet>.ts.net:8780/   tailnet-only (off: ... serve --https=8780 off)
+```
+
+Alternatively bind to the LAN with a token: `uv run jobs-filter ui --host 0.0.0.0 --token <secret>`,
+then open `http://<mac-ip>:18780/?token=<secret>` once on the phone (it is remembered for 90 days).
+
+## Application drafts
+
+For a posting you marked **applied** or **interested**, the UI's "Draft resume edits + cover
+letter" button (or `uv run jobs-filter draft <id>`) runs one Claude call (`[applications]` in
+`config.toml`, default Opus at high effort, via your subscription) and writes to
+`data/applications/<id>/`:
+
+- `cover-letter.md`: 250-300 words, forward-looking, no clichés or em-dashes.
+- `resume-edits.md`: a tailored summary and rewrites of your existing bullets; stretches are flagged.
+- `notes.md`: requirements vs. your evidence, honest gaps, things to confirm, and any number in
+  the drafts that appears nowhere in your resume, profile or the posting.
+
+The model only sees your resume (`[applications] resume`), `profile.md` and the posting, and is told
+never to invent experience. Still, review everything before sending. Edits made in the UI are
+saved in place; redrafting keeps the previous files as `.bak.md`.
+
 ## Classifier
 
 Configured under `[classifier]` in `config.toml`:
@@ -71,6 +116,7 @@ Configured under `[classifier]` in `config.toml`:
 
 ## Credits
 
-The LinkedIn parser and the hidden-markup / invisible-character sanitising are
-ported from [ai-job-search-dev/ai-job-search](https://github.com/ai-job-search-dev/ai-job-search)
+The web UI reuses the stack, design tokens and job-streaming pattern of the lfm3 demo app. Application-writing
+guidance is adapted from the same upstream repo as the LinkedIn parser. The LinkedIn parser and the
+hidden-markup / invisible-character sanitising are ported from [ai-job-search-dev/ai-job-search](https://github.com/ai-job-search-dev/ai-job-search)
 (MIT, © 2026 Mads Lorentzen).

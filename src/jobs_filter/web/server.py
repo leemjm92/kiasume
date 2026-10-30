@@ -77,7 +77,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
             return resp
 
     def store() -> Iterator[Store]:
-        s = Store(db_path)
+        s = Store(db_path, check_same_thread=False)
         try:
             yield s
         finally:
@@ -146,15 +146,15 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
                 "cooldown": {"until": cooldown[0], "reason": cooldown[1]} if cooldown else None,
                 "log_tail": tail,
             },
-            "fetch": _busy("fetch", fetch_lock(cfg), r"jobs-filter (fetch|run)\b"),
-            "classify": _busy("rank", classify_lock(cfg), r"jobs-filter (classify|run)\b"),
+            "fetch": _busy("fetch", fetch_lock(cfg), r"jobs-filter (fetch|run)( |$)"),
+            "classify": _busy("rank", classify_lock(cfg), r"jobs-filter (classify|run)( |$)"),
         }
 
     # -- jobs: fetch / rank / draft ---------------------------------------------------
 
     @app.post("/api/fetch")
     def fetch(body: FetchBody) -> dict[str, Any]:
-        _refuse_if_busy("fetch", fetch_lock(cfg), r"jobs-filter (fetch|run)\b")
+        _refuse_if_busy("fetch", fetch_lock(cfg), r"jobs-filter (fetch|run)( |$)")
         enabled = [n for n, c in cfg["sources"].items() if c.get("enabled") and not c.get("session")]
         names = body.sources or enabled
 
@@ -179,7 +179,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
 
     @app.post("/api/rank")
     def rank(body: RankBody) -> dict[str, Any]:
-        _refuse_if_busy("rank", classify_lock(cfg), r"jobs-filter (classify|run)\b")
+        _refuse_if_busy("rank", classify_lock(cfg), r"jobs-filter (classify|run)( |$)")
 
         def run(job: jobs.Job) -> Any:
             st = Store(db_path)
@@ -278,12 +278,12 @@ def _refuse_if_busy(kind: str, lock: PidLock, pattern: str) -> None:
         raise HTTPException(409, f"{kind} is already running {where}; wait for it to finish")
 
 
-def main(host: str, port: int, token: str | None) -> None:
+def main(cfg: dict[str, Any], host: str, port: int, token: str | None) -> None:
     import uvicorn
 
     token = token or os.environ.get("JOBS_FILTER_TOKEN")
     if host not in ("127.0.0.1", "localhost", "::1") and not token:
         raise SystemExit("binding beyond localhost needs a token: --token or JOBS_FILTER_TOKEN "
                          "(or keep 127.0.0.1 and use `tailscale serve`)")
-    uvicorn.run(create_app(token=token), host=host, port=port, log_level="info")
+    uvicorn.run(create_app(cfg, token=token), host=host, port=port, log_level="info")
 

@@ -166,7 +166,7 @@ def cmd_schedule(args: argparse.Namespace, cfg: dict) -> int:
 def cmd_ui(args: argparse.Namespace, cfg: dict) -> int:
     from .web.server import main as serve
 
-    serve(args.host, args.port, args.token)
+    serve(cfg, args.host, args.port, args.token)
     return 0
 
 

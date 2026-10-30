@@ -1,0 +1,177 @@
+// Triage screen: queue on the left, posting on the right (a bottom sheet on phones), status and
+// Fetch / Rank on top. Keyboard on desktop: j/k move, a/i/x/r mark, n note, o open the posting.
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { DownloadCloudIcon, InboxIcon, MoonIcon, SparklesIcon, SunIcon, TriangleAlertIcon } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Detail } from '@/components/Detail'
+import { FilterBar } from '@/components/FilterBar'
+import { EmptyHint, JobProgress, Pane } from '@/components/kit'
+import { Queue } from '@/components/Queue'
+import { StatusBar } from '@/components/StatusBar'
+import { Button } from '@/components/ui/button'
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useIsDesktop } from '@/hooks/use-media-query'
+import { useTheme } from '@/hooks/use-theme'
+import { api } from '@/lib/api'
+import { useJob } from '@/lib/jobs'
+import { mark, NOTE_ID } from '@/lib/mark'
+import { toast } from '@/lib/toast'
+import { LABELS, postingsQuery, SOURCE_SHORT, type Filters, type Posting, type Status } from '@/lib/types'
+
+const FILTER_KEY = 'jf-filters'
+const DEFAULT_FILTERS: Filters = { fit: ['strong', 'maybe'], source: 'all', remote: 'all', view: 'unmarked', q: '' }
+const loadFilters = (): Filters => {
+  try { return { ...DEFAULT_FILTERS, ...JSON.parse(localStorage.getItem(FILTER_KEY) ?? '{}') } } catch { return DEFAULT_FILTERS }
+}
+
+type Progress = { type: string; source?: string; title?: string; fit?: string; score?: number; added?: number; done?: number }
+
+export default function App() {
+  const qc = useQueryClient()
+  const isDesktop = useIsDesktop()
+  const { theme, toggle } = useTheme()
+  const [filters, setFilters] = useState<Filters>(loadFilters)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [last, setLast] = useState<Progress | null>(null)
+  useEffect(() => localStorage.setItem(FILTER_KEY, JSON.stringify(filters)), [filters])
+
+  const status = useQuery({ queryKey: ['status'], queryFn: () => api<Status>('/api/status', undefined, { quiet: true }),
+    refetchInterval: 15000, staleTime: 5000 })
+  const facets = useQuery({ queryKey: ['facets'], queryFn: () => api<{ fit: Record<string, number> }>('/api/facets') })
+  const list = useQuery({ queryKey: ['postings', filters], queryFn: () => api<Posting[]>(postingsQuery(filters)),
+    placeholderData: keepPreviousData })
+  const items = useMemo(() => list.data ?? [], [list.data])
+
+  const refresh = () => ['postings', 'status', 'facets'].forEach(k => void qc.invalidateQueries({ queryKey: [k] }))
+  const fetchJob = useJob<Progress>('fetch', setLast, s => { refresh(); if (s.status === 'done') toast('Fetch finished', 'success') })
+  const rankJob = useJob<Progress>('rank', p => { setLast(p); if (p.type === 'result' && (p.done ?? 0) % 10 === 0) refresh() },
+    s => { refresh(); if (s.status === 'done') toast('Ranking finished', 'success') })
+
+  // On desktop something is always selected: the top item when the chosen one leaves the list.
+  const active = items.some(p => p.id === selected) ? selected : isDesktop ? items[0]?.id ?? null : selected
+
+  function move(by: number) {
+    if (!items.length) return
+    const i = items.findIndex(p => p.id === active)
+    setSelected(items[Math.max(0, Math.min(items.length - 1, (i < 0 ? 0 : i + by)))].id)
+  }
+  function afterMark(advance: boolean) {
+    if (!advance) return
+    const i = items.findIndex(p => p.id === active)
+    const next = items[i + 1] ?? items[i - 1]
+    if (next) setSelected(next.id)
+    else setSheetOpen(false)
+  }
+  async function quickMark(id: string, label: Posting['label']) {
+    setSelected(id)
+    await mark(qc, id, label, null)
+    toast(`Marked ${LABELS.find(l => l.value === label)?.text.toLowerCase()}`, 'success')
+  }
+
+  useEffect(() => {
+    if (!isDesktop) return
+    function onKey(e: KeyboardEvent) {
+      const t = e.target as HTMLElement
+      if (t.closest('input, textarea, [role="combobox"], [role="listbox"]') || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === 'j') move(1)
+      else if (e.key === 'k') move(-1)
+      else if (e.key === 'n') { e.preventDefault(); document.getElementById(NOTE_ID)?.focus() }
+      else if (e.key === 'o' && active) window.open(items.find(p => p.id === active)?.url, '_blank', 'noreferrer')
+      else {
+        const l = LABELS.find(x => x.key === e.key)
+        if (l && active) {
+          const id = active
+          afterMark(true)
+          void mark(qc, id, l.value, null).then(() => toast(`Marked ${l.text.toLowerCase()}`, 'success'))
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const s = status.data
+  const fetchBusy = fetchJob.running || !!s?.fetch.running
+  const rankBusy = rankJob.running || !!s?.classify.running
+  const progressText = last?.type === 'result' ? `${last.fit} ${last.score} · ${last.title}`
+    : last?.source ? `${SOURCE_SHORT[last.source] ?? last.source}${last.added != null ? ` · ${last.added} new` : ''}` : ''
+
+  return (
+    <div className="mx-auto flex min-h-full w-full min-w-0 max-w-7xl flex-col gap-4 px-4 pb-6 pt-4 sm:px-6">
+      <header className="flex flex-wrap items-center gap-3">
+        <h1 className="font-display text-3xl leading-none sm:text-4xl">Jobs</h1>
+        <div className="ml-auto flex items-center gap-2">
+          <BusyButton busy={fetchBusy} cli={s?.fetch.where === 'cli'} what="A fetch"
+            onClick={() => fetchJob.start('/api/fetch', {}).catch(() => {})}>
+            <DownloadCloudIcon />Fetch
+          </BusyButton>
+          <BusyButton busy={rankBusy} cli={s?.classify.where === 'cli'} what="Ranking" disabled={!s?.pending}
+            onClick={() => rankJob.start('/api/rank', {}).catch(() => {})}>
+            <SparklesIcon />Rank{s?.pending ? <span className="tabular"> {s.pending}</span> : null}
+          </BusyButton>
+          <Button variant="ghost" size="icon" onClick={toggle} aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'}>
+            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+          </Button>
+        </div>
+      </header>
+
+      <div className="flex min-h-5 flex-col gap-1">
+        {fetchJob.running && <JobProgress job={fetchJob} label={<>Fetching {progressText}</>} onStop={() => void fetchJob.cancel()} />}
+        {rankJob.running && <JobProgress job={rankJob} label={<>Ranking {progressText}</>} onStop={() => void rankJob.cancel()} />}
+        <StatusBar s={s} />
+      </div>
+
+      <FilterBar f={filters} onChange={setFilters} counts={facets.data?.fit} />
+
+      {/* minmax(0, …) keeps truncated text from widening the column past a phone screen. */}
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
+        <Pane title={<span className="tabular">{items.length} postings</span>} bodyClassName="p-0"
+          className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)]" >
+          <div className="lg:max-h-[calc(100vh-6rem)] lg:overflow-auto">
+            {list.error ? <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load postings" description={String(list.error)} />
+              : !list.data ? <div className="flex flex-col gap-2 p-4">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-12" />)}</div>
+                : items.length ? <Queue items={items} selected={active} onMark={(id, l) => void quickMark(id, l)}
+                    onSelect={id => { setSelected(id); setSheetOpen(true) }} />
+                  : <EmptyHint icon={InboxIcon} title="Nothing here" className="py-10"
+                      description={filters.view === 'unmarked' ? 'All caught up for these filters.' : 'Try other filters.'} />}
+          </div>
+          {!isDesktop && items.length > 0 && (
+            <p className="border-t px-4 py-2 text-xs text-muted-foreground">Swipe a row right for interested, left for not interested.</p>
+          )}
+        </Pane>
+
+        {isDesktop && (
+          <Pane className="min-h-[60vh]" bodyClassName="p-5">
+            {active ? <Detail key={active} id={active} onMarked={afterMark} sticky={false} />
+              : <EmptyHint icon={InboxIcon} title="Pick a posting" />}
+          </Pane>
+        )}
+      </div>
+
+      {!isDesktop && (
+        <Sheet open={sheetOpen && !!selected} onOpenChange={setSheetOpen}>
+          <SheetContent side="bottom" className="max-h-[92dvh] overflow-auto rounded-t-2xl p-5 pb-0 pt-10">
+            <SheetHeader className="sr-only"><SheetTitle>Posting</SheetTitle></SheetHeader>
+            {selected && <Detail key={selected} id={selected} onMarked={afterMark} sticky />}
+          </SheetContent>
+        </Sheet>
+      )}
+    </div>
+  )
+}
+
+function BusyButton({ busy, cli, what, disabled, onClick, children }: {
+  busy: boolean; cli: boolean; what: string; disabled?: boolean; onClick: () => void; children: React.ReactNode
+}) {
+  const button = <Button variant="outline" size="lg" disabled={busy || disabled} onClick={onClick}>{children}</Button>
+  if (!busy) return button
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild><span tabIndex={0}>{button}</span></TooltipTrigger>
+      <TooltipContent>{what} is already running{cli ? ' from the command line' : ''}.</TooltipContent>
+    </Tooltip>
+  )
+}

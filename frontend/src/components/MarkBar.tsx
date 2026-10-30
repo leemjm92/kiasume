@@ -1,0 +1,48 @@
+// Your verdict on a posting, plus an optional note. Marks feed the classifier as calibration.
+// On phones the bar sticks to the bottom of the sheet with large tap targets.
+import { useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Kbd } from '@/components/ui/kbd'
+import { Textarea } from '@/components/ui/textarea'
+import { mark, NOTE_ID } from '@/lib/mark'
+import { toast } from '@/lib/toast'
+import { cn } from '@/lib/utils'
+import { LABELS, type Label, type PostingDetail } from '@/lib/types'
+
+export function MarkBar({ d, onMarked, sticky }: { d: PostingDetail; onMarked: (next: boolean) => void; sticky: boolean }) {
+  const qc = useQueryClient()
+  const [note, setNote] = useState(d.user_note ?? '')
+  const [saving, setSaving] = useState(false)
+
+  async function choose(label: Label) {
+    const clear = d.user_label === label
+    setSaving(true)
+    try {
+      await mark(qc, d.id, clear ? null : label, note.trim() || null)
+      if (!clear) toast(`Marked ${LABELS.find(l => l.value === label)?.text.toLowerCase()}`, 'success')
+      onMarked(!clear)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className={cn('flex flex-col gap-2', sticky && 'sticky bottom-0 z-10 -mx-5 border-t bg-background/95 px-5 pb-[max(env(safe-area-inset-bottom),12px)] pt-3 backdrop-blur')}>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {LABELS.map(l => (
+          <Button key={l.value} variant={d.user_label === l.value ? 'default' : 'outline'} disabled={saving}
+            onClick={() => void choose(l.value)} className={cn(sticky ? 'h-12 text-base' : 'h-9')}
+            aria-pressed={d.user_label === l.value}>
+            {l.text}{!sticky && <Kbd className="ml-auto hidden lg:inline-flex">{l.key}</Kbd>}
+          </Button>
+        ))}
+      </div>
+      <Textarea id={NOTE_ID} value={note} onChange={e => setNote(e.target.value)} rows={sticky ? 1 : 2}
+        placeholder="Note (optional): why, so the classifier learns your taste"
+        className="min-h-0 resize-none text-sm" onBlur={() => {
+          if (d.user_label && note.trim() !== (d.user_note ?? '')) void mark(qc, d.id, d.user_label, note.trim() || null)
+        }} />
+    </section>
+  )
+}
