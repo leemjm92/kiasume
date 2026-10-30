@@ -170,18 +170,6 @@ def cmd_ui(args: argparse.Namespace, cfg: dict) -> int:
     return 0
 
 
-def cmd_draft(args: argparse.Namespace, cfg: dict) -> int:
-    from .applications import draft_application
-
-    try:
-        out = draft_application(cfg, _store(cfg), args.job_id, force=args.force)
-    except ValueError as e:
-        print(e)
-        return 1
-    print(f"drafts written to {out}")
-    return 0
-
-
 def cmd_mark(args: argparse.Namespace, cfg: dict) -> int:
     ok = _store(cfg).set_label(args.job_id, args.label, args.note)
     print("saved" if ok else f"no job {args.job_id!r}")
@@ -262,11 +250,6 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--port", type=int, default=18780)
     sp.add_argument("--token", help="required when binding beyond localhost (or set JOBS_FILTER_TOKEN)")
     sp.set_defaults(fn=cmd_ui)
-
-    sp = sub.add_parser("draft", help="draft resume edits + cover letter for a posting you marked")
-    sp.add_argument("job_id")
-    sp.add_argument("--force", action="store_true", help="draft even if not marked applied/interested")
-    sp.set_defaults(fn=cmd_draft)
 
     sp = sub.add_parser("mark", help="record your verdict; fed back to the classifier as calibration")
     sp.add_argument("job_id")

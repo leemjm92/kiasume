@@ -100,6 +100,13 @@ def test_rank_job_streams_progress(env, monkeypatch):
     assert body.count("event: item") == 3 and "event: end" in body and '"status": "done"' in body
 
 
+def test_marking_never_starts_a_draft(env):
+    cfg, client = env
+    assert client.post("/api/label", json={"id": "mcf:0", "label": "applied"}).status_code == 200
+    assert not any(j.kind == "draft" for j in web_jobs._JOBS.values())
+    assert not applications.app_dir(cfg, "mcf:0").exists()
+
+
 def test_draft_requires_mark(env):
     _, client = env
     r = client.post("/api/draft", json={"id": "mcf:0"})

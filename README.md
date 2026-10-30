@@ -93,7 +93,7 @@ then open `http://<mac-ip>:18780/?token=<secret>` once on the phone (it is remem
 ## Application drafts
 
 For a posting you marked **applied** or **interested**, the UI's "Draft resume edits + cover
-letter" button (or `uv run jobs-filter draft <id>`) runs one Claude call (`[applications]` in
+letter" button runs one Claude call (`[applications]` in
 `config.toml`, default Opus at high effort, via your subscription) and writes to
 `data/applications/<id>/`:
 
@@ -105,6 +105,9 @@ letter" button (or `uv run jobs-filter draft <id>`) runs one Claude call (`[appl
 The model only sees your resume (`[applications] resume`), `profile.md` and the posting, and is told
 never to invent experience. Still, review everything before sending. Edits made in the UI are
 saved in place; redrafting keeps the previous files as `.bak.md`.
+
+Drafting only ever starts from that button. Marking a posting, fetching and ranking never
+draft anything, and there is no command-line or chat path that does.
 
 ## Classifier
 
