@@ -1,7 +1,7 @@
 // Triage screen: queue on the left, posting on the right (a bottom sheet on phones), status and
 // Fetch / Rank on top. Keyboard on desktop: k down / j up, q/w/e/r/t mark, n note, o open the posting.
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { DownloadCloudIcon, FileUserIcon, InboxIcon, MoonIcon, SparklesIcon, SunIcon, TriangleAlertIcon } from 'lucide-react'
+import { DownloadCloudIcon, FileUserIcon, InboxIcon, LogOutIcon, MoonIcon, SettingsIcon, SparklesIcon, SunIcon, TriangleAlertIcon, UserRoundIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Detail } from '@/components/Detail'
 import { FilterBar } from '@/components/FilterBar'
@@ -10,12 +10,15 @@ import { Queue } from '@/components/Queue'
 import { ResumeEditor } from '@/components/ResumeEditor'
 import { StatusBar } from '@/components/StatusBar'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIsDesktop } from '@/hooks/use-media-query'
 import { useTheme } from '@/hooks/use-theme'
 import { api } from '@/lib/api'
+import { logout, type Me } from '@/lib/auth'
+import { navigate } from '@/lib/nav'
 import { useJob } from '@/lib/jobs'
 import { mark, NOTE_ID } from '@/lib/mark'
 import { toast } from '@/lib/toast'
@@ -29,7 +32,7 @@ const loadFilters = (): Filters => {
 
 type Progress = { type: string; source?: string; title?: string; fit?: string; score?: number; added?: number; done?: number }
 
-export default function App() {
+export default function App({ me }: { me: Me }) {
   const qc = useQueryClient()
   const isDesktop = useIsDesktop()
   const { theme, toggle } = useTheme()
@@ -119,6 +122,17 @@ export default function App() {
           <Button variant="ghost" size="icon" onClick={toggle} aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'}>
             {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
           </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label={`Signed in as ${me.name}`}><UserRoundIcon /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuLabel>{me.name}</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => navigate('/settings')}><SettingsIcon />Settings</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void logout(qc)}><LogOutIcon />Switch profile</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </header>
 

@@ -1,7 +1,7 @@
 # jobs-filter
 
 Collects Singapore job postings from a few sources, politely, and rates each one
-against `profile.md` with Claude.
+against each person's profile with Claude.
 
 ```
 sources ──list──> rule filters ──detail──> dedupe ──> SQLite ──> Claude ──> markdown digest
@@ -36,7 +36,7 @@ All HTTP goes through `src/jobs_filter/http.py`:
 
 ```sh
 uv sync
-cp profile.example.md profile.md   # then describe yourself (gitignored)
+cp profile.example.md profile.md   # then describe yourself (gitignored; becomes the admin's profile)
 uv run jobs-filter health        # one small probe per source
 ```
 
@@ -99,12 +99,40 @@ agent above the UI is reachable whenever the Mac is on. Check with `... Tailscal
 Alternatively bind to the LAN with a token: `uv run jobs-filter ui --host 0.0.0.0 --token <secret>`,
 then open `http://<mac-ip>:18780/?token=<secret>` once on the phone (it is remembered for 90 days).
 
+## Profiles
+
+Several people can use one install. Postings are fetched once for everyone; each person has their
+own ranking (against their own profile), marks, notes, resume, applications and Claude sessions,
+under `data/users/<id>/`. Everyone's ranking and drafting runs on this Mac's Claude subscription.
+
+- The **admin** (`[users] admin` in `config.toml`) is the original single user. Their search terms
+  and title filters stay in `config.toml`; their password is set on the Mac only:
+  `uv run jobs-filter user passwd` (also for resets).
+- **New profiles** join with a one-time setup link (Settings → Profiles → New setup link, or
+  `uv run jobs-filter user invite`; valid 7 days). Onboarding: set a password, upload a resume PDF
+  (Claude transcribes it into the structured resume, photo included), check it against the PDF,
+  answer a few questions, then review the drafted profile, search terms, title keywords and company
+  boards (each board is looked up first). All of it stays editable under Settings.
+- **Forgot password**: a non-admin profile can set a new one from the login screen (the UI is
+  tailnet-only). Passwords are stored as salted scrypt hashes; logins are signed cookies (30 days)
+  that stop working when the password changes.
+- **Fetching** merges everyone's search terms and company boards. A posting is kept if anyone's
+  title keywords keep it, and each person only ranks and sees postings their own keywords keep.
+  LinkedIn stays one slow session a day; its rounds take turns between people's search terms.
+- The CLI acts for the admin unless given `--user <id>` (`classify`, `report`, `mark`, `show`);
+  `uv run jobs-filter user list` shows the profiles.
+
+The first start with profiles turns the single-user setup into the admin: marks and rankings are
+copied to them (the old columns stay), and `data/resume.json`, the photo, `data/applications/`
+and `data/resume-history/` move into `data/users/<admin>/`; `profile.md` is copied there and that
+copy is the one used from then on.
+
 ## Applications
 
 A posting you marked **applied** or **interested** gets an application page (**Open application**
 in the posting, or `/apply/<id>`). Its **Draft** button runs one Claude call (`[applications]` in
 `config.toml`, default Opus at high effort, via your subscription) in a named Claude session and
-writes to `data/applications/<id>/`:
+writes to `data/users/<you>/applications/<id>/`:
 
 - proposed **resume changes** for this posting (reworded lines, new lines, fields, items or sections
   hidden / shown, section order), each with a reason; stretches are flagged;
@@ -137,17 +165,16 @@ draft anything, and there is no command-line or chat path that does.
 
 ## Resume
 
-Your resume lives in `data/resume.json` as a [Reactive Resume](https://github.com/reactive-resume/reactive-resume)
-JSON export (v5 shape), with the photo in `data/resume-photo.png` (both gitignored; paths under
-`[applications]`). The **Resume** button in the UI edits it: basics, summary, every section's items
+Your resume lives in `data/users/<you>/resume.json` as a [Reactive Resume](https://github.com/reactive-resume/reactive-resume)
+JSON export (v5 shape), with the photo next to it (both gitignored). The **Resume** button in the UI edits it: basics, summary, every section's items
 (fields, text with `- ` bullets, hide, reorder, add, delete) and section order, with a live preview.
 Fields the editor doesn't know are kept as they are, so the file can go back into Reactive Resume.
-Every save keeps the previous version in `data/resume-history/` (the last 20).
+Every save keeps the previous version in `resume-history/` next to it (the last 20).
 
 **PDF** exports print the same HTML template as the preview (modelled on Reactive Resume's "onyx"
 layout, IBM Plex Serif) with your installed Google Chrome, as A4 pages or one free-form page
 sized to the content; on an application page the PDF is that posting's copy with accepted changes.
-Drafting reads this JSON as your resume; `profile.md` stays the classifier's input.
+Drafting reads this JSON as your resume; your profile (Settings) stays the classifier's input.
 
 ## Classifier
 

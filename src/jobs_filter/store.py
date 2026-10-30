@@ -4,6 +4,7 @@ import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 from .models import Job, dedupe_key
@@ -62,7 +63,49 @@ CREATE TABLE IF NOT EXISTS source_runs (
     source   TEXT PRIMARY KEY,
     last_run TEXT NOT NULL
 );
+-- Profiles. Postings are shared; marks and rankings are per user. (jobs.user_label and
+-- the classifications table are the single-user originals, copied to the first user.)
+CREATE TABLE IF NOT EXISTS users (
+    id             TEXT PRIMARY KEY,
+    name           TEXT NOT NULL,
+    pw_hash        TEXT,
+    pw_changed_at  TEXT,
+    is_admin       INTEGER NOT NULL DEFAULT 0,
+    settings       TEXT NOT NULL DEFAULT '{}',
+    created_at     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS marks (
+    user_id  TEXT NOT NULL,
+    job_id   TEXT NOT NULL,
+    label    TEXT NOT NULL,
+    note     TEXT,
+    at       TEXT NOT NULL,
+    PRIMARY KEY (user_id, job_id)
+);
+CREATE TABLE IF NOT EXISTS rankings (
+    user_id       TEXT NOT NULL,
+    job_id        TEXT NOT NULL,
+    backend       TEXT NOT NULL,
+    model         TEXT NOT NULL,
+    fit           TEXT NOT NULL,
+    score         INTEGER NOT NULL,
+    payload       TEXT NOT NULL,
+    profile_hash  TEXT NOT NULL,
+    classified_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, job_id)
+);
+CREATE INDEX IF NOT EXISTS rankings_user ON rankings(user_id, fit);
+-- One-time setup links (new profiles); only a hash of the token is kept.
+CREATE TABLE IF NOT EXISTS invites (
+    token_hash  TEXT PRIMARY KEY,
+    created_by  TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    expires     TEXT NOT NULL,
+    used_by     TEXT
+);
 """
+
+READY = ("new", "classified")  # detail fetched and kept: rankable by any user
 
 
 def now_iso() -> str:
@@ -124,67 +167,126 @@ class Store:
         )
         self.db.commit()
 
-    def get(self, job_id: str) -> sqlite3.Row | None:
+    # The single-user originals; a user's own mark comes from `marks` under these names.
+    _LEGACY = {"user_label", "user_note", "user_label_at"}
+
+    def get(self, job_id: str, user: str) -> sqlite3.Row | None:
+        """A posting as one user sees it: their ranking and their mark (as user_label / user_note)."""
+        cols = ", ".join(f"j.{r['name']}" for r in self.db.execute("PRAGMA table_info(jobs)")
+                         if r["name"] not in self._LEGACY)
         return self.db.execute(
-            "SELECT j.*, c.fit, c.score, c.payload FROM jobs j "
-            "LEFT JOIN classifications c ON c.job_id = j.id WHERE j.id = ?",
-            (job_id,),
-        ).fetchone()
+            f"SELECT {cols}, c.fit, c.score, c.payload, c.model, c.classified_at, m.label AS user_label, "
+            "m.note AS user_note, m.at AS user_label_at FROM jobs j "
+            "LEFT JOIN rankings c ON c.job_id = j.id AND c.user_id = :user "
+            "LEFT JOIN marks m ON m.job_id = j.id AND m.user_id = :user WHERE j.id = :id",
+            {"user": user, "id": job_id}).fetchone()
 
-    def pending(self, limit: int | None = None) -> list[sqlite3.Row]:
-        # Round-robin across sources so a --limit sample isn't all from one source.
-        sql = (
-            "SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY source ORDER BY first_seen, id) AS rn "
-            "FROM jobs WHERE status = 'new') ORDER BY rn, source"
-        )
-        if limit:
-            sql += f" LIMIT {int(limit)}"
-        return list(self.db.execute(sql))
+    def pending(self, user: str, visible: Callable[[sqlite3.Row], bool] = lambda r: True,
+                limit: int | None = None) -> list[sqlite3.Row]:
+        """Postings this user hasn't ranked yet that their title filters keep, round-robin across
+        sources so a --limit sample isn't all from one source."""
+        rows = self.db.execute(
+            "SELECT * FROM (SELECT j.*, ROW_NUMBER() OVER (PARTITION BY source ORDER BY first_seen, id) AS rn "
+            "FROM jobs j WHERE status IN ('new', 'classified') AND NOT EXISTS "
+            "(SELECT 1 FROM rankings r WHERE r.job_id = j.id AND r.user_id = ?)) ORDER BY rn, source", (user,))
+        out = [r for r in rows if visible(r)]
+        return out[:limit] if limit else out
 
-    def set_label(self, job_id: str, label: str | None, note: str | None) -> bool:
-        cur = self.db.execute(
-            "UPDATE jobs SET user_label = ?, user_note = ?, user_label_at = ? WHERE id = ?",
-            (label, note, now_iso() if label else None, job_id),
-        )
+    def set_label(self, job_id: str, label: str | None, note: str | None, user: str) -> bool:
+        if not self.exists(job_id):
+            return False
+        if label:
+            self.db.execute("INSERT OR REPLACE INTO marks (user_id, job_id, label, note, at) VALUES (?,?,?,?,?)",
+                            (user, job_id, label, note, now_iso()))
+        else:
+            self.db.execute("DELETE FROM marks WHERE user_id = ? AND job_id = ?", (user, job_id))
         self.db.commit()
-        return cur.rowcount > 0
+        return True
 
-    def labelled_examples(self, limit: int = 8) -> list[sqlite3.Row]:
-        return list(
-            self.db.execute(
-                "SELECT title, company, user_label, user_note FROM jobs "
-                "WHERE user_label IS NOT NULL ORDER BY last_seen DESC LIMIT ?",
-                (limit,),
-            )
-        )
+    def labelled_examples(self, user: str, limit: int = 8) -> list[sqlite3.Row]:
+        return list(self.db.execute(
+            "SELECT j.title, j.company, m.label AS user_label, m.note AS user_note FROM marks m "
+            "JOIN jobs j ON j.id = m.job_id WHERE m.user_id = ? ORDER BY m.at DESC LIMIT ?", (user, limit)))
 
-    # -- classifications --------------------------------------------------
+    # -- rankings -----------------------------------------------------------
 
-    def save_classification(
-        self, job_id: str, backend: str, model: str, result: dict[str, Any], profile_hash: str
-    ) -> None:
+    def save_classification(self, job_id: str, backend: str, model: str, result: dict[str, Any],
+                            profile_hash: str, user: str) -> None:
         self.db.execute(
-            """INSERT OR REPLACE INTO classifications
-               (job_id, backend, model, fit, score, payload, profile_hash, classified_at)
-               VALUES (?,?,?,?,?,?,?,?)""",
-            (job_id, backend, model, result["fit"], int(result["score"]),
+            """INSERT OR REPLACE INTO rankings
+               (user_id, job_id, backend, model, fit, score, payload, profile_hash, classified_at)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
+            (user, job_id, backend, model, result["fit"], int(result["score"]),
              json.dumps(result, ensure_ascii=False), profile_hash, now_iso()),
         )
         self.db.execute("UPDATE jobs SET status = 'classified' WHERE id = ?", (job_id,))
         self.db.commit()
 
-    def ranked(self, days: int, fits: tuple[str, ...]) -> list[sqlite3.Row]:
+    def ranked(self, days: int, fits: tuple[str, ...], user: str) -> list[sqlite3.Row]:
         since = (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds")
         marks = ",".join("?" * len(fits))
         return list(
             self.db.execute(
                 f"""SELECT j.*, c.fit, c.score, c.payload, c.model FROM jobs j
-                    JOIN classifications c ON c.job_id = j.id
+                    JOIN rankings c ON c.job_id = j.id AND c.user_id = ?
                     WHERE c.classified_at >= ? AND c.fit IN ({marks})
                     ORDER BY c.score DESC, j.first_seen DESC""",
-                (since, *fits),
+                (user, since, *fits),
             )
         )
+
+    # -- users ----------------------------------------------------------------
+
+    def users(self) -> list[sqlite3.Row]:
+        return list(self.db.execute("SELECT * FROM users ORDER BY is_admin DESC, created_at"))
+
+    def user(self, user_id: str) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
+    def add_user(self, user_id: str, name: str, is_admin: bool = False, settings: dict[str, Any] | None = None) -> None:
+        self.db.execute("INSERT INTO users (id, name, is_admin, settings, created_at) VALUES (?,?,?,?,?)",
+                        (user_id, name, int(is_admin), json.dumps(settings or {}), now_iso()))
+        self.db.commit()
+
+    def set_password_hash(self, user_id: str, pw_hash: str) -> None:
+        # Microseconds: logins are tied to this, so a change must never reuse the previous value.
+        self.db.execute("UPDATE users SET pw_hash = ?, pw_changed_at = ? WHERE id = ?",
+                        (pw_hash, datetime.now(UTC).isoformat(), user_id))
+        self.db.commit()
+
+    def user_settings(self, user_id: str) -> dict[str, Any]:
+        row = self.user(user_id)
+        return json.loads(row["settings"]) if row else {}
+
+    def set_user_settings(self, user_id: str, settings: dict[str, Any]) -> None:
+        self.db.execute("UPDATE users SET settings = ? WHERE id = ?", (json.dumps(settings, ensure_ascii=False), user_id))
+        self.db.commit()
+
+    def add_invite(self, token_hash: str, created_by: str, expires: str) -> None:
+        self.db.execute("INSERT INTO invites (token_hash, created_by, created_at, expires) VALUES (?,?,?,?)",
+                        (token_hash, created_by, now_iso(), expires))
+        self.db.commit()
+
+    def invite(self, token_hash: str) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM invites WHERE token_hash = ? AND used_by IS NULL AND expires > ?",
+                               (token_hash, now_iso())).fetchone()
+
+    def use_invite(self, token_hash: str, user_id: str) -> None:
+        self.db.execute("UPDATE invites SET used_by = ? WHERE token_hash = ?", (user_id, token_hash))
+        self.db.commit()
+
+    def copy_single_user_data(self, user_id: str) -> tuple[int, int]:
+        """First run with users: the single-user marks and verdicts become this user's."""
+        marks = self.db.execute(
+            "INSERT OR IGNORE INTO marks (user_id, job_id, label, note, at) "
+            "SELECT ?, id, user_label, user_note, COALESCE(user_label_at, last_seen) FROM jobs "
+            "WHERE user_label IS NOT NULL", (user_id,)).rowcount
+        ranks = self.db.execute(
+            "INSERT OR IGNORE INTO rankings (user_id, job_id, backend, model, fit, score, payload, profile_hash, "
+            "classified_at) SELECT ?, job_id, backend, model, fit, score, payload, profile_hash, classified_at "
+            "FROM classifications", (user_id,)).rowcount
+        self.db.commit()
+        return marks, ranks
 
     # -- rate-limit memory -------------------------------------------------
 
@@ -245,10 +347,10 @@ class Store:
 
     SOURCE_FAMILIES = {"ats": ("greenhouse", "lever", "ashby")}
 
-    def list_postings(self, fits: list[str] | None = None, sources: list[str] | None = None,
+    def list_postings(self, user: str, fits: list[str] | None = None, sources: list[str] | None = None,
                       remote: list[str] | None = None, unmarked: bool = False, labels: list[str] | None = None,
                       query: str | None = None, limit: int = 2000) -> list[sqlite3.Row]:
-        where, args = [], []
+        where, args = [], [user, user]
         if fits:
             where.append(f"c.fit IN ({','.join('?' * len(fits))})")
             args += fits
@@ -262,31 +364,33 @@ class Store:
                          f"IN ({','.join('?' * len(remote))})")
             args += remote
         if unmarked:
-            where.append("j.user_label IS NULL")
+            where.append("m.label IS NULL")
         if labels:
-            where.append(f"j.user_label IN ({','.join('?' * len(labels))})")
+            where.append(f"m.label IN ({','.join('?' * len(labels))})")
             args += labels
         if query:
             where.append("(j.title LIKE ? OR j.company LIKE ?)")
             args += [f"%{query}%", f"%{query}%"]
         sql = ("SELECT j.id, j.source, j.url, j.title, j.company, j.location, j.posted_at, j.salary_min, "
-               "j.salary_max, j.salary_period, j.user_label, j.user_note, j.user_label_at, j.first_seen, "
-               "c.fit, c.score, c.payload, c.model, c.classified_at "
-               "FROM jobs j JOIN classifications c ON c.job_id = j.id")
+               "j.salary_max, j.salary_period, m.label AS user_label, m.note AS user_note, m.at AS user_label_at, "
+               "j.first_seen, c.fit, c.score, c.payload, c.model, c.classified_at "
+               "FROM jobs j JOIN rankings c ON c.job_id = j.id AND c.user_id = ? "
+               "LEFT JOIN marks m ON m.job_id = j.id AND m.user_id = ?")
         if where:
             sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY c.score DESC, j.first_seen DESC LIMIT ?"
         return list(self.db.execute(sql, (*args, limit)))
 
-    def facets(self) -> dict[str, dict[str, int]]:
+    def facets(self, user: str) -> dict[str, dict[str, int]]:
         def group(sql: str) -> dict[str, int]:
-            return {str(r[0]): r[1] for r in self.db.execute(sql)}
+            return {str(r[0]): r[1] for r in self.db.execute(sql, (user,) * sql.count("?"))}
         return {
-            "fit": group("SELECT fit, COUNT(*) FROM classifications GROUP BY fit"),
-            "source": group("SELECT source, COUNT(*) FROM jobs j JOIN classifications c ON c.job_id = j.id "
-                            "GROUP BY source"),
-            "label": group("SELECT COALESCE(user_label, 'unmarked'), COUNT(*) FROM jobs j "
-                           "JOIN classifications c ON c.job_id = j.id GROUP BY 1"),
+            "fit": group("SELECT fit, COUNT(*) FROM rankings WHERE user_id = ? GROUP BY fit"),
+            "source": group("SELECT source, COUNT(*) FROM jobs j JOIN rankings c ON c.job_id = j.id "
+                            "AND c.user_id = ? GROUP BY source"),
+            "label": group("SELECT COALESCE(m.label, 'unmarked'), COUNT(*) FROM jobs j "
+                           "JOIN rankings c ON c.job_id = j.id AND c.user_id = ? "
+                           "LEFT JOIN marks m ON m.job_id = j.id AND m.user_id = ? GROUP BY 1"),
         }
 
     def source_runs(self) -> dict[str, str]:

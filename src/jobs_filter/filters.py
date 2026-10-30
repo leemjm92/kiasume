@@ -14,6 +14,14 @@ from typing import Any
 from .models import Job
 
 
+def _title_reason(include: re.Pattern[str] | None, exclude: re.Pattern[str] | None, title: str) -> str | None:
+    if exclude and (m := exclude.search(title)):
+        return f"title excludes {m.group(0)!r}"
+    if include and not include.search(title):
+        return "title matches no include pattern"
+    return None
+
+
 def _compile(patterns: list[str]) -> re.Pattern[str] | None:
     if not patterns:
         return None
@@ -34,6 +42,9 @@ class Rules:
     # Description phrases that rescue a region-tied remote role ("work from anywhere").
     remote_rescue: re.Pattern[str] | None = None
     remote_exclude: re.Pattern[str] | None = None
+    # Per-user title filters {user: (include, exclude)}: when set, a title is kept if any user's
+    # filters keep it, and title_include / title_exclude above are not used.
+    titles: dict[str, tuple[re.Pattern[str] | None, re.Pattern[str] | None]] | None = None
     min_monthly_salary: float = 0
     max_age_days: int | None = None  # unset = never reject by age
     today: date = field(default_factory=date.today)
@@ -58,10 +69,12 @@ class Rules:
     def reject_reason(self, job: Job) -> str | None:
         """Return why the job should be dropped, or None to keep it."""
         title = job.title or ""
-        if self.title_exclude and (m := self.title_exclude.search(title)):
-            return f"title excludes {m.group(0)!r}"
-        if self.title_include and not self.title_include.search(title):
-            return "title matches no include pattern"
+        if self.titles is not None:
+            reasons = [_title_reason(inc, exc, title) for inc, exc in self.titles.values()]
+            if reasons and all(reasons):
+                return reasons[0]
+        elif reason := _title_reason(self.title_include, self.title_exclude, title):
+            return reason
         if self.location_include and not self.location_include.search(job.location or ""):
             location = job.location or ""
             if not (self.remote_location and self.remote_location.search(location)):

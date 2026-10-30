@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from jobs_filter import applications
+from jobs_filter import applications, users
 from jobs_filter.config import load_config
 from jobs_filter.locks import classify_lock
 from jobs_filter.models import Job
@@ -72,9 +72,18 @@ def env(tmp_path, monkeypatch):
         job = Job(source=source, native_id=str(i), url=f"https://x/{i}", title=f"AI Engineer {i}", company="Acme",
                   location="Singapore", description="Requirements: Python, agents, 3+ years.")
         store.insert(job, "new")
-        store.save_classification(job.id, "claude-cli", "haiku", {**RESULT, "fit": fit, "score": score}, "h")
+        store.save_classification(job.id, "claude-cli", "haiku", {**RESULT, "fit": fit, "score": score}, "h", "admin")
     store.close()
-    return cfg, TestClient(create_app(cfg))
+    client = TestClient(create_app(cfg))  # first start: creates the admin "admin" from the files above
+    login(cfg, client, "admin")
+    return users.for_user(cfg, "admin"), client
+
+
+def login(cfg, client, uid, password="correct horse"):
+    store = Store(Path(cfg["run"]["db_path"]))
+    store.set_password_hash(uid, users.hash_password(password))
+    store.close()
+    assert client.post("/api/auth/login", json={"id": uid, "password": password}).status_code == 200
 
 
 def test_postings_sorted_and_filtered(env):
@@ -108,7 +117,7 @@ def test_status_shape(env):
 
 def test_rank_refused_while_cli_classify_holds_lock(env):
     cfg, client = env
-    with classify_lock(cfg):
+    with classify_lock(cfg, "admin"):
         r = client.post("/api/rank", json={})
     assert r.status_code == 409 and "command line" in r.json()["detail"]
 
@@ -116,7 +125,7 @@ def test_rank_refused_while_cli_classify_holds_lock(env):
 def test_rank_job_streams_progress(env, monkeypatch):
     cfg, client = env
 
-    def fake_classify(cfg, store, limit=None, workers=None, on_event=None, should_stop=None, **kw):
+    def fake_classify(cfg, store, user, limit=None, workers=None, on_event=None, should_stop=None, **kw):
         on_event({"type": "start", "total": 2})
         on_event({"type": "result", "id": "a", "done": 1, "total": 2})
         on_event({"type": "result", "id": "b", "done": 2, "total": 2})
@@ -165,7 +174,7 @@ DRAFT = {
 def test_draft_writes_files_and_flags_unsupported_numbers(env):
     cfg, client = env
     store = Store(Path(cfg["run"]["db_path"]))
-    store.set_label("mcf:0", "applied", None)
+    store.set_label("mcf:0", "applied", None, "admin")
     calls = []
 
     def fake_call(system, user, schema, model, effort, timeout, **kw):
@@ -198,12 +207,12 @@ def test_draft_writes_files_and_flags_unsupported_numbers(env):
 def test_token_required_beyond_localhost(env):
     cfg, _ = env
     client = TestClient(create_app(cfg, token="s3cret"))
-    assert client.get("/api/status").status_code == 401
-    assert client.get("/api/status", params={"token": "s3cret"}).status_code == 200
-    assert client.get("/api/status").status_code == 200  # cookie remembered
+    assert client.get("/api/auth/profiles").status_code == 401
+    assert client.get("/api/auth/profiles", params={"token": "s3cret"}).status_code == 200
+    assert client.get("/api/auth/profiles").status_code == 200  # cookie remembered
     fresh = TestClient(create_app(cfg, token="s3cret"))
-    assert fresh.get("/api/status", headers={"Authorization": "Bearer nope"}).status_code == 401
-    assert fresh.get("/api/status", headers={"Authorization": "Bearer s3cret"}).status_code == 200
+    assert fresh.get("/api/auth/profiles", headers={"Authorization": "Bearer nope"}).status_code == 401
+    assert fresh.get("/api/auth/profiles", headers={"Authorization": "Bearer s3cret"}).status_code == 200
 
 
 def _wait(job_id):
@@ -264,7 +273,7 @@ def test_additional_info_persists_without_drafting(env):
 def test_draft_prompt_includes_additional_info_as_a_source(env):
     cfg, _ = env
     store = Store(Path(cfg["run"]["db_path"]))
-    store.set_label("mcf:0", "applied", None)
+    store.set_label("mcf:0", "applied", None, "admin")
     calls = []
 
     def fake_call(system, user, schema, model, effort, timeout, **kw):

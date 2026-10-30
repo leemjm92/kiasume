@@ -1,9 +1,25 @@
-// Picks the screen from the URL: /apply/<id> is a posting's application, anything else the triage list.
+// Picks the screen: a setup link, the profile picker when nobody is logged in, onboarding for a new
+// profile, then /settings, /apply/<id> (a posting's application) or the triage list.
+import { TriangleAlertIcon } from 'lucide-react'
 import App from './App'
 import { ApplicationPage } from '@/components/ApplicationPage'
+import { Home, Setup } from '@/components/Auth'
+import { EmptyHint } from '@/components/kit'
+import { Onboarding } from '@/components/Onboarding'
+import { SettingsPage } from '@/components/Settings'
+import { useMe } from '@/lib/auth'
 import { applyId, usePath } from '@/lib/nav'
 
 export function Root() {
-  const id = applyId(usePath())
-  return id ? <ApplicationPage key={id} id={id} /> : <App />
+  const path = usePath()
+  const me = useMe()
+  const setup = path.match(/^\/setup\/([\w-]+)$/)
+  if (setup) return <Setup token={setup[1]} />
+  if (me.error) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t reach the server" description={String(me.error)} />
+  if (me.data === undefined) return null
+  if (me.data === null) return <Home />
+  if (!me.data.onboarded) return <Onboarding me={me.data} />
+  if (path === '/settings') return <SettingsPage me={me.data} />
+  const id = applyId(path)
+  return id ? <ApplicationPage key={id} id={id} /> : <App me={me.data} />
 }

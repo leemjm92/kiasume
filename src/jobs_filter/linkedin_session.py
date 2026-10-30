@@ -2,8 +2,8 @@
 then no more LinkedIn until a random time the next day.
 
 Each round:
-- 1-3 random not-yet-exhausted queries; fetch each one's next results page (newest
-  first). A query is exhausted once a page has no postings we haven't seen, or the
+- 1-3 random not-yet-exhausted queries of one user (rounds take turns between users'
+  search terms); fetch each one's next results page (newest first). A query is exhausted once a page has no postings we haven't seen, or the
   results run out.
 - 3-8 random detail fetches from the queue of listed-but-not-yet-fetched postings.
 
@@ -23,6 +23,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from . import users
 from .config import build_client, resolve
 from .filters import Rules
 from .http import HostUnavailable, PoliteClient
@@ -68,7 +69,8 @@ class LinkedInSession:
         self.client_factory = client_factory or (lambda: build_client(cfg))
         self.sleep = sleep or __import__("time").sleep
         self.now = now
-        self.rules = Rules.from_config({**cfg.get("filters", {}), **self.src_cfg.get("filters", {})})
+        self.rules = Rules.from_config({**cfg.get("filters", {}), **self.src_cfg.get("filters", {})},
+                                       titles=users.compiled_title_rules(cfg, store, "linkedin"))
 
     # -- state ------------------------------------------------------------
 
@@ -93,14 +95,29 @@ class LinkedInSession:
 
     def _start_or_resume(self) -> dict[str, Any]:
         st = self.state()
+        owners = users.user_queries(self.cfg, self.store, "linkedin")
         if not st.get("active"):
-            st = {"active": True, "started": self.now().isoformat(timespec="seconds"), "rounds": 0,
-                  "queries": {q: {"page": 0, "done": False} for q in self.src_cfg.get("queries", [])}}
-            self._save(st)
-        else:  # queries added to config.toml mid-session join the running session
-            for q in self.src_cfg.get("queries", []):
-                st["queries"].setdefault(q, {"page": 0, "done": False})
+            st = {"active": True, "started": self.now().isoformat(timespec="seconds"), "rounds": 0, "turn": 0,
+                  "queries": {}}
+        # Terms added mid-session (config.toml or a user's settings) join the running session.
+        for q in (q for qs in owners.values() for q in qs):
+            st["queries"].setdefault(q, {"page": 0, "done": False})
+        st["owners"] = owners
+        self._save(st)
         return st
+
+    def _next_queries(self, st: dict[str, Any]) -> list[str]:
+        """The next user (in turn) with search terms left, and a few of their open terms."""
+        open_q = {q for q, s in st["queries"].items() if not s["done"]}
+        owners = st.get("owners") or {"": list(st["queries"])}
+        waiting = [u for u in sorted(owners) if open_q & set(owners[u])]
+        if not waiting:
+            return []
+        turn = st.get("turn", 0)
+        st["turn"] = turn + 1
+        mine = [q for q in owners[waiting[turn % len(waiting)]] if q in open_q]
+        self.rng.shuffle(mine)
+        return mine[: _pick(self.src_cfg.get("queries_per_round", [1, 3]), self.rng)]
 
     def _finish(self, st: dict[str, Any], why: str) -> None:
         nxt = next_day_start(self.now(), self.src_cfg.get("next_session_window_h", [8, 11]), self.rng)
@@ -113,9 +130,7 @@ class LinkedInSession:
 
     def run_round(self, st: dict[str, Any]) -> RoundResult:
         res = RoundResult()
-        open_queries = [q for q, s in st["queries"].items() if not s["done"]]
-        self.rng.shuffle(open_queries)
-        res.queries = open_queries[: _pick(self.src_cfg.get("queries_per_round", [1, 3]), self.rng)]
+        res.queries = self._next_queries(st)
         max_pages = int(self.src_cfg.get("max_pages_per_query", 10))
         with self.client_factory() as client:
             src = LinkedInGuest(client, self.src_cfg, rng=self.rng)

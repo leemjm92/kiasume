@@ -127,7 +127,7 @@ def test_pdf_endpoint_names_the_file(env, monkeypatch):  # noqa: F811
 
 def _drafted(cfg):
     store = Store(Path(cfg["run"]["db_path"]))
-    store.set_label("mcf:0", "applied", None)
+    store.set_label("mcf:0", "applied", None, "admin")
     calls = []
 
     def fake(system, user, schema, model, effort, timeout, **kw):

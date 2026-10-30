@@ -4,7 +4,8 @@ Draft (the UI's Draft button only): one Claude call (default Opus, `claude -p` o
 subscription) maps the posting's requirements to your real experience, proposes changes to the
 posting's copy of your resume and writes a cover letter. The call runs in a named Claude session,
 so later revisions (your comments on the resume, or any instruction) resume it with the whole
-context. Everything lands in data/applications/<id>/:
+context. Everything lands in data/users/<user>/applications/<id>/ (`cfg` here is always the
+user's own, from users.for_user):
 
     resume.json        this posting's copy of your resume (starts as a copy of the master)
     changes.json       proposed resume changes waiting for your accept / reject
@@ -159,7 +160,14 @@ _NUMBER = re.compile(r"\d[\d,.]*\+?%?")
 
 def app_dir(cfg: dict[str, Any], job_id: str) -> Path:
     slug = re.sub(r"[^A-Za-z0-9._-]+", "_", job_id).strip("_")
-    return resolve(cfg["run"].get("db_path", "data/jobs.db")).parent / "applications" / slug
+    return _user(cfg)[1] / "applications" / slug
+
+
+def _user(cfg: dict[str, Any]) -> tuple[str, Path]:
+    u = cfg.get("user")
+    if not u:
+        raise ValueError("application functions need a user's config (users.for_user)")
+    return u["id"], Path(u["dir"])
 
 
 def sessions_dir(cfg: dict[str, Any]) -> Path:
@@ -316,7 +324,7 @@ def draft_application(cfg: dict[str, Any], store: Store, job_id: str, force: boo
                       call=run_claude_cli) -> Path:
     """Draft materials for one posting in a new Claude session; returns the output directory.
     `call` is injectable for tests."""
-    row = store.get(job_id)
+    row = store.get(job_id, _user(cfg)[0])
     if row is None:
         raise ValueError(f"no posting {job_id!r}")
     if not force and row["user_label"] not in ELIGIBLE_LABELS:
@@ -381,7 +389,7 @@ def revise_message(working: dict[str, Any], changes: list[dict[str, Any]], comme
 def revise_application(cfg: dict[str, Any], store: Store, job_id: str, instruction: str = "",
                        call=run_claude_cli) -> dict[str, Any]:
     """Send pending comments and an instruction to the drafting session; replaces the pending changes."""
-    row = store.get(job_id)
+    row = store.get(job_id, _user(cfg)[0])
     if row is None:
         raise ValueError(f"no posting {job_id!r}")
     comments = load_comments(cfg, job_id)

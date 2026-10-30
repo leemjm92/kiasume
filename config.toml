@@ -357,3 +357,19 @@ photo = "data/resume-photo.png"    # used by the PDF export when the JSON's pict
 model = "claude-opus-5-5"   # writing quality matters here; classification stays on Haiku
 effort = "high"
 timeout_s = 900
+
+# ---------------------------------------------------------------------------
+# Profiles. The admin is the original single user: their search terms and title
+# filters are the ones above; everyone else sets theirs in the UI (Settings).
+# Each user's resume, profile and applications live in data/users/<id>/.
+# ---------------------------------------------------------------------------
+[users]
+admin = "admin"
+
+[ui]
+public_url = "https://<mac-name>.<tailnet>.ts.net:8780"   # for setup links from the command line
+
+# New-profile onboarding: parsing an uploaded PDF and drafting the profile / search terms.
+[onboarding]
+model = "claude-opus-5-5"
+effort = "medium"

@@ -10,6 +10,8 @@ export class ApiError extends Error {
   }
 }
 
+export const LOGGED_OUT = 'jf-logged-out'
+
 export type ApiOptions = { retries?: number; quiet?: boolean; signal?: AbortSignal }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -30,6 +32,11 @@ export async function api<T = unknown>(path: string, body?: unknown, opts: ApiOp
       throw err
     }
     if (!r.ok) {
+      // Logged out (or the password changed elsewhere): back to the profile picker, no toast.
+      if (r.status === 401 && !path.startsWith('/api/auth/')) {
+        window.dispatchEvent(new Event(LOGGED_OUT))
+        throw new ApiError(401, 'log in first')
+      }
       const text = await r.text()
       let msg = text
       try { const j = JSON.parse(text); msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail ?? j) } catch { /* not JSON */ }

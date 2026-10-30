@@ -28,7 +28,7 @@ export type PostingDetail = {
 export type Busy = { running: boolean; job_id: string | null; pid: number | null; where: 'ui' | 'cli' | null }
 
 export type Status = {
-  counts: Record<string, number>; pending: number; last_runs: Record<string, string>
+  counts: Record<string, number>; pending: number; ranked: number; last_runs: Record<string, string>
   linkedin: {
     enabled: boolean; queue: number; running_pid: number | null; log_tail: string[]
     cooldown: { until: string; reason: string } | null

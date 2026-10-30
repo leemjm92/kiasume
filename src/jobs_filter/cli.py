@@ -8,6 +8,7 @@ from datetime import date
 from pathlib import Path
 
 from .config import build_client, load_config, resolve
+from . import users
 from .locks import LockBusy
 from .pipeline import classify_pending, collect, refilter
 from .report import render
@@ -16,7 +17,14 @@ from .store import Store
 
 
 def _store(cfg: dict) -> Store:
-    return Store(resolve(cfg["run"].get("db_path", "data/jobs.db")))
+    store = Store(resolve(cfg["run"].get("db_path", "data/jobs.db")))
+    if summary := users.ensure_admin(cfg, store):
+        print(f"(first run with profiles: {summary})", file=sys.stderr)
+    return store
+
+
+def _user(args: argparse.Namespace, cfg: dict) -> str:
+    return getattr(args, "user", None) or users.admin_id(cfg)
 
 
 def cmd_fetch(args: argparse.Namespace, cfg: dict) -> int:
@@ -38,7 +46,7 @@ def cmd_fetch(args: argparse.Namespace, cfg: dict) -> int:
 def cmd_classify(args: argparse.Namespace, cfg: dict) -> int:
     store = _store(cfg)
     try:
-        rep = classify_pending(cfg, store, limit=args.limit, workers=args.workers,
+        rep = classify_pending(cfg, store, _user(args, cfg), limit=args.limit, workers=args.workers,
                                backend=args.backend, model=args.model, effort=args.effort)
     except LockBusy as e:
         print(e)
@@ -52,7 +60,7 @@ def cmd_classify(args: argparse.Namespace, cfg: dict) -> int:
 def cmd_report(args: argparse.Namespace, cfg: dict) -> int:
     store = _store(cfg)
     fits = tuple(args.fits.split(","))
-    text = render(store, args.days, fits)
+    text = render(store, args.days, fits, _user(args, cfg))
     out = resolve(cfg["run"].get("reports_dir", "data/reports")) / f"{date.today().isoformat()}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text)
@@ -206,13 +214,13 @@ def cmd_ui(args: argparse.Namespace, cfg: dict) -> int:
 
 
 def cmd_mark(args: argparse.Namespace, cfg: dict) -> int:
-    ok = _store(cfg).set_label(args.job_id, args.label, args.note)
+    ok = _store(cfg).set_label(args.job_id, args.label, args.note, _user(args, cfg))
     print("saved" if ok else f"no job {args.job_id!r}")
     return 0 if ok else 1
 
 
 def cmd_show(args: argparse.Namespace, cfg: dict) -> int:
-    row = _store(cfg).get(args.job_id)
+    row = _store(cfg).get(args.job_id, _user(args, cfg))
     if row is None:
         print(f"no job {args.job_id!r}")
         return 1
@@ -221,6 +229,39 @@ def cmd_show(args: argparse.Namespace, cfg: dict) -> int:
         d["payload"] = json.loads(d["payload"])
     d["meta"] = json.loads(d["meta"])
     print(json.dumps(d, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_user(args: argparse.Namespace, cfg: dict) -> int:
+    import getpass
+
+    store = _store(cfg)
+    if args.action == "list":
+        for u in store.users():
+            st = json.loads(u["settings"] or "{}")
+            print(f"{u['id']:16} {u['name']:24} {'admin' if u['is_admin'] else ''}"
+                  f"{'' if u['pw_hash'] else ' (no password)'}{'' if u['is_admin'] or st.get('onboarded') else ' (setting up)'}")
+        return 0
+    if args.action == "invite":
+        token = users.new_invite(store, users.admin_id(cfg))
+        base = cfg.get("ui", {}).get("public_url", "http://127.0.0.1:18780").rstrip("/")
+        print(f"{base}/setup/{token}   (one use, valid 7 days)")
+        return 0
+    uid = args.id or users.admin_id(cfg)
+    if store.user(uid) is None:
+        print(f"no user {uid!r}")
+        return 1
+    password = sys.stdin.readline().rstrip("\n") if args.password_stdin else getpass.getpass(f"new password for {uid}: ")
+    if not args.password_stdin and getpass.getpass("again: ") != password:
+        print("passwords differ")
+        return 1
+    try:
+        users.check_new_password(password)
+    except ValueError as e:
+        print(e)
+        return 1
+    store.set_password_hash(uid, users.hash_password(password))
+    print(f"password set for {uid}")
     return 0
 
 
@@ -234,7 +275,11 @@ def main(argv: list[str] | None = None) -> int:
         sp.add_argument("--source", action="append", choices=list(all_sources()),
                         help="only this source (repeatable)")
 
+    def add_user_arg(sp: argparse.ArgumentParser) -> None:
+        sp.add_argument("--user", help="whose ranks / marks (default: the admin)")
+
     def add_classify_args(sp: argparse.ArgumentParser) -> None:
+        add_user_arg(sp)
         sp.add_argument("--limit", type=int, help="classify at most N pending postings")
         sp.add_argument("--workers", type=int)
         sp.add_argument("--backend", choices=["claude-cli", "anthropic"])
@@ -242,6 +287,8 @@ def main(argv: list[str] | None = None) -> int:
         sp.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"])
 
     def add_report_args(sp: argparse.ArgumentParser) -> None:
+        if not any(a.dest == "user" for a in sp._actions):
+            add_user_arg(sp)
         sp.add_argument("--days", type=int, default=1, help="include postings classified in the last N days")
         sp.add_argument("--fits", default="strong,maybe")
 
@@ -292,11 +339,19 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("job_id")
     sp.add_argument("label", choices=["applied", "interested", "considering", "not_interested", "irrelevant"])
     sp.add_argument("--note")
+    add_user_arg(sp)
     sp.set_defaults(fn=cmd_mark)
 
     sp = sub.add_parser("show", help="print one stored posting")
     sp.add_argument("job_id")
+    add_user_arg(sp)
     sp.set_defaults(fn=cmd_show)
+
+    sp = sub.add_parser("user", help="profiles: list, invite (a one-time setup link), passwd (set a password)")
+    sp.add_argument("action", choices=["list", "invite", "passwd"])
+    sp.add_argument("id", nargs="?", help="passwd: whose (default: the admin)")
+    sp.add_argument("--password-stdin", action="store_true", help="passwd: read the password from stdin")
+    sp.set_defaults(fn=cmd_user)
 
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,

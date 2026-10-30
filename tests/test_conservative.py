@@ -168,4 +168,4 @@ def test_refilter_marks_pending_rows_now_rejected(tmp_path):
     job = Job(source="ashby", native_id="a/3", url="u", title="AI Engineer", location="Remote - USA")
     store.insert(job, "new")
     assert refilter(load_config(), store) == {"ats": {"released": 0, "newly_filtered": 1}}
-    assert store.get(job.id)["status"] == "filtered"
+    assert store.get(job.id, "admin")["status"] == "filtered"

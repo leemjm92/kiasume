@@ -16,8 +16,8 @@ def _remote(payload: dict) -> str:
     return "" if value in (None, "not_remote") else value
 
 
-def render(store: Store, days: int, fits: tuple[str, ...]) -> str:
-    rows = store.ranked(days, fits)
+def render(store: Store, days: int, fits: tuple[str, ...], user: str) -> str:
+    rows = store.ranked(days, fits, user)
     out = [f"# Job matches - {date.today().isoformat()}", ""]
     out.append(f"{len(rows)} postings rated {'/'.join(fits)} in the last {days} day(s).")
     out.append("")

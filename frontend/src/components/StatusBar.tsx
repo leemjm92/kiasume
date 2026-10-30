@@ -31,7 +31,7 @@ export function StatusBar({ s, className }: { s: Status | undefined; className?:
       )}
       {busy(s.fetch, 'Fetching')}
       {busy(s.classify, 'Ranking')}
-      <span className="tabular">{s.counts.classified ?? 0} ranked · {s.pending} to rank</span>
+      <span className="tabular">{s.ranked} ranked · {s.pending} to rank</span>
       <span>Last fetch {ago(lastFetch)}</span>
     </div>
   )

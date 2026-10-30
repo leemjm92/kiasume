@@ -55,8 +55,9 @@ def lock(cfg: dict[str, Any], name: str, what: str) -> PidLock:
     return PidLock(resolve(cfg["run"].get("db_path", "data/jobs.db")).parent / f"{name}.pid", what)
 
 
-def classify_lock(cfg: dict[str, Any]) -> PidLock:
-    return lock(cfg, "classify", "classification")
+def classify_lock(cfg: dict[str, Any], user: str) -> PidLock:
+    """Per user: two people can rank at the same time, one person can't twice."""
+    return lock(cfg, f"classify-{user}", f"ranking for {user}")
 
 
 def fetch_lock(cfg: dict[str, Any]) -> PidLock:

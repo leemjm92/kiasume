@@ -9,8 +9,9 @@ from pathlib import Path
 from collections.abc import Callable
 from typing import Any
 
+from . import users
 from .classify import ClassifyError, build_posting_message, build_system_prompt, make_backend, prompt_hash
-from .config import build_client, resolve
+from .config import build_client
 from .filters import Rules
 from .http import HostUnavailable
 from .locks import classify_lock, fetch_lock
@@ -71,8 +72,9 @@ def _collect(cfg: dict[str, Any], store: Store, only: list[str] | None, emit: Em
                                   f"min_hours_between_runs = {min_gap}")
                 continue
             store.mark_run(name)
-            source = cls(client, src_cfg)
-            rules = Rules.from_config({**filters_cfg, **src_cfg.get("filters", {})})
+            source = cls(client, users.source_config(cfg, store, name))  # everyone's terms and boards
+            rules = Rules.from_config({**filters_cfg, **src_cfg.get("filters", {})},
+                                      titles=users.compiled_title_rules(cfg, store, name))
             budget = source.detail_budget()
             candidates = []
             try:
@@ -155,6 +157,7 @@ def refilter(cfg: dict[str, Any], store: Store) -> dict[str, dict[str, int]]:
       treats them as new (detail fetch, dedupe, classification).
     - Pending (not yet classified) rows the rules would now reject are marked
       filtered, so they never reach the classifier.
+    A title counts as kept if any user's title filters keep it.
     """
     filters_cfg = cfg.get("filters", {})
     source_of = {"greenhouse": "ats", "lever": "ats", "ashby": "ats"}
@@ -164,7 +167,8 @@ def refilter(cfg: dict[str, Any], store: Store) -> dict[str, dict[str, int]]:
         src = source_of.get(source, source)
         if src not in rules_by_source:
             src_cfg = cfg.get("sources", {}).get(src, {})
-            rules_by_source[src] = Rules.from_config({**filters_cfg, **src_cfg.get("filters", {})})
+            rules_by_source[src] = Rules.from_config({**filters_cfg, **src_cfg.get("filters", {})},
+                                                     titles=users.compiled_title_rules(cfg, store, src))
         return src, rules_by_source[src]
 
     counts: dict[str, dict[str, int]] = {}
@@ -191,23 +195,29 @@ class ClassifyReport:
     failed: list[str] = field(default_factory=list)
 
 
-def classify_pending(cfg: dict[str, Any], store: Store, limit: int | None = None, workers: int | None = None,
-                     on_event: Emit | None = None, should_stop: Callable[[], bool] | None = None,
-                     **backend_overrides: Any) -> ClassifyReport:
-    """Classify pending postings. Raises LockBusy if another classify run holds the lock."""
-    with classify_lock(cfg):
-        return _classify_pending(cfg, store, limit, workers, on_event or (lambda e: None),
+def classify_pending(cfg: dict[str, Any], store: Store, user: str, limit: int | None = None,
+                     workers: int | None = None, on_event: Emit | None = None,
+                     should_stop: Callable[[], bool] | None = None, **backend_overrides: Any) -> ClassifyReport:
+    """Rank the postings this user hasn't ranked yet against their profile. Raises LockBusy if
+    their ranking is already running."""
+    with classify_lock(cfg, user):
+        return _classify_pending(cfg, store, user, limit, workers, on_event or (lambda e: None),
                                  should_stop or (lambda: False), **backend_overrides)
 
 
-def _classify_pending(cfg: dict[str, Any], store: Store, limit: int | None, workers: int | None, emit: Emit,
-                      should_stop: Callable[[], bool], **backend_overrides: Any) -> ClassifyReport:
+def _classify_pending(cfg: dict[str, Any], store: Store, user: str, limit: int | None, workers: int | None,
+                      emit: Emit, should_stop: Callable[[], bool], **backend_overrides: Any) -> ClassifyReport:
     ccfg = cfg.get("classifier", {})
     backend = make_backend(ccfg, **{k: v for k, v in backend_overrides.items() if v})
-    profile = Path(resolve(ccfg.get("profile", "profile.md"))).read_text()
-    system = build_system_prompt(profile, store.labelled_examples())
+    row_user = store.user(user)
+    if row_user is None:
+        raise ValueError(f"no user {user!r}")
+    profile_path = Path(users.for_user(cfg, user)["classifier"]["profile"])
+    if not profile_path.exists():
+        raise ValueError(f"{user} has no profile yet ({profile_path})")
+    system = build_system_prompt(profile_path.read_text(), store.labelled_examples(user))
     phash = prompt_hash(system, backend.model)
-    rows = store.pending(limit)
+    rows = store.pending(user, users.visible_to(cfg, row_user), limit)
     rep = ClassifyReport()
     workers = workers or ccfg.get("workers", 4)
     log.info("classifying %d postings with %s/%s (%d workers)", len(rows), backend.name, backend.model, workers)
@@ -227,7 +237,7 @@ def _classify_pending(cfg: dict[str, Any], store: Store, limit: int | None, work
                 emit({"type": "failed", "id": row["id"], "error": str(e)[:300]})
                 continue
             # SQLite writes stay on this thread.
-            store.save_classification(row["id"], backend.name, backend.model, result, phash)
+            store.save_classification(row["id"], backend.name, backend.model, result, phash, user)
             rep.done += 1
             log.info("[%d/%d] %-5s %3d  %s @ %s", rep.done, len(rows), result["fit"], result["score"],
                      row["title"], row["company"])
