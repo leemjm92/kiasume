@@ -77,7 +77,7 @@ it with `launchctl kickstart -k gui/$(id -u)/com.jobsfilter.ui` (a frontend rebu
 restart). `schedule status` shows both jobs; `schedule uninstall --only ui` removes it. To run it
 by hand instead (stop the agent first, it holds the port): `uv run jobs-filter ui`.
 
-- Desktop keys: `j`/`k` move; `q` applied, `w` interested, `e` considering, `r` not interested,
+- Desktop keys: `k` down, `j` up; `q` applied, `w` interested, `e` considering, `r` not interested,
   `t` irrelevant (best to worst); `n` note, `o` open the posting. Marking moves on to the next posting.
 - Phone: tap a posting for a bottom sheet with large mark buttons, or swipe a row right
   (interested) / left (not interested).

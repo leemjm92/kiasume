@@ -1,5 +1,5 @@
 // Triage screen: queue on the left, posting on the right (a bottom sheet on phones), status and
-// Fetch / Rank on top. Keyboard on desktop: j/k move, q/w/e/r/t mark, n note, o open the posting.
+// Fetch / Rank on top. Keyboard on desktop: k down / j up, q/w/e/r/t mark, n note, o open the posting.
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DownloadCloudIcon, FileUserIcon, InboxIcon, MoonIcon, SparklesIcon, SunIcon, TriangleAlertIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -79,8 +79,8 @@ export default function App() {
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement
       if (t.closest('input, textarea, [role="combobox"], [role="listbox"]') || e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.key === 'j') move(1)
-      else if (e.key === 'k') move(-1)
+      if (e.key === 'k') move(1)
+      else if (e.key === 'j') move(-1)
       else if (e.key === 'n') { e.preventDefault(); document.getElementById(NOTE_ID)?.focus() }
       else if (e.key === 'o' && active) window.open(items.find(p => p.id === active)?.url, '_blank', 'noreferrer')
       else {
