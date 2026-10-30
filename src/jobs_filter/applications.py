@@ -27,11 +27,13 @@ from pathlib import Path
 from typing import Any
 
 from .classify import run_claude_cli
+from . import resume as resume_mod
 from .config import resolve
 from .store import Store
 
 ELIGIBLE_LABELS = ("applied", "interested")
 FILES = ("cover-letter.md", "resume-edits.md", "notes.md")
+TAILORED = "resume.json"  # this posting's copy of your resume, made by a draft or by you
 EXTRA = "additional-info.md"  # your posting-specific context; saving it never starts a draft
 
 SCHEMA: dict[str, Any] = {
@@ -60,15 +62,37 @@ SCHEMA: dict[str, Any] = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "original": {"type": "string", "description": "The resume bullet as written."},
+                    "ref": {"type": "string",
+                            "description": "The item the bullet is in, as tagged in the resume, e.g. experience.1."},
+                    "original": {"type": "string", "description": "The resume bullet or line, copied exactly."},
                     "rewrite": {"type": "string"},
                     "risk": {"type": "string", "enum": ["safe", "stretch"],
                              "description": "stretch = would need explaining in an interview."},
                     "why": {"type": "string"},
                 },
-                "required": ["original", "rewrite", "risk", "why"],
+                "required": ["ref", "original", "rewrite", "risk", "why"],
                 "additionalProperties": False,
             },
+        },
+        "tailored_resume": {
+            "type": "object",
+            "description": "Whether this posting deserves its own version of the resume, and how it differs.",
+            "properties": {
+                "tailor": {"type": "boolean",
+                           "description": "true only if the changes below make a real difference for this role."},
+                "why": {"type": "string", "description": "One sentence: why tailor, or why the master is fine."},
+                "headline": {"type": "string", "description": "Headline under the name; empty = keep the master's."},
+                "use_tailored_summary": {"type": "boolean"},
+                "hide": {"type": "array", "items": {"type": "string"},
+                         "description": "Refs of items to hide for this role (irrelevant, crowding out better ones)."},
+                "show": {"type": "array", "items": {"type": "string"},
+                         "description": "Refs of items hidden in the master that this role makes relevant."},
+                "section_order": {"type": "array", "items": {"type": "string"},
+                                  "description": "Section keys (e.g. experience, projects, skills) to lead with; "
+                                                 "empty = keep the master's order."},
+            },
+            "required": ["tailor", "why", "headline", "use_tailored_summary", "hide", "show", "section_order"],
+            "additionalProperties": False,
         },
         "other_suggestions": {"type": "array", "items": {"type": "string"},
                               "description": "Ordering, emphasis, sections to add or drop."},
@@ -78,7 +102,7 @@ SCHEMA: dict[str, Any] = {
         "to_confirm": {"type": "array", "items": {"type": "string"},
                        "description": "Anything in the drafts the candidate must check before sending."},
     },
-    "required": ["requirements", "headline", "tailored_summary", "bullet_edits", "other_suggestions",
+    "required": ["requirements", "headline", "tailored_summary", "bullet_edits", "tailored_resume", "other_suggestions",
                  "cover_letter", "honest_gaps", "to_confirm"],
     "additionalProperties": False,
 }
@@ -107,6 +131,12 @@ outside claims about the company (products, partnerships, history) - you cannot 
 go under honest_gaps with a suggestion for addressing each honestly.
 - Match the candidate's spelling conventions and the posting's language.
 
+Each resume item is tagged like [experience.1]. Bullet edits name that ref and copy the \
+original line exactly. Decide whether a tailored copy of the resume is worth it for this \
+posting (tailored_resume.tailor): it would use your safe bullet rewrites, optionally your \
+summary and headline, and may hide, show or reorder items and sections. Tailor only when \
+that makes a real difference; otherwise keep the master and say why.
+
 Cover letter: 250-300 words of body text. Open with the role and an immediate, specific \
 connection to the candidate's background; then what the candidate would solve for this team \
 and how (forward-looking, with 1-2 brief past examples as proof, 3-5 bullets are fine); then \
@@ -130,7 +160,9 @@ _NUMBER = re.compile(r"\d[\d,.]*\+?%?")
 
 
 def resume_text(path: Path) -> str:
-    import pymupdf
+    if path.suffix == ".json":
+        return resume_mod.to_text(resume_mod.load(path))
+    import pymupdf  # a PDF resume: plain text only, and no tailored copies
 
     with pymupdf.open(path) as doc:
         return "\n".join(page.get_text("text", sort=True) for page in doc).strip()
@@ -162,7 +194,8 @@ def unsupported_numbers(texts: list[str], sources: list[str]) -> list[str]:
     return seen
 
 
-def render(draft: dict[str, Any], row: sqlite3.Row, warnings: list[str], model: str) -> dict[str, str]:
+def render(draft: dict[str, Any], row: sqlite3.Row, warnings: list[str], model: str,
+           tailoring: str = "") -> dict[str, str]:
     title = f"{row['title']} - {row['company']}"
     notes = [f"# Notes: {title}", "", f"Drafted {datetime.now(UTC):%Y-%m-%d %H:%M} UTC with {model}. "
              "Review everything before sending.", ""]
@@ -173,6 +206,8 @@ def render(draft: dict[str, Any], row: sqlite3.Row, warnings: list[str], model: 
         notes += [f"- `{w}`" for w in warnings] + [""]
     if draft["to_confirm"]:
         notes += ["## To confirm", ""] + [f"- [ ] {x}" for x in draft["to_confirm"]] + [""]
+    if tailoring:
+        notes += ["## Tailored resume", "", tailoring, ""]
     notes += ["## Requirements vs. your experience", "", "| Match | Requirement | Evidence |", "|---|---|---|"]
     for r in draft["requirements"]:
         notes.append(f"| {r['match']} | {r['requirement'].replace('|', '/')} | "
@@ -201,7 +236,8 @@ def draft_application(cfg: dict[str, Any], store: Store, job_id: str, force: boo
     if not force and row["user_label"] not in ELIGIBLE_LABELS:
         raise ValueError(f"{job_id} is marked {row['user_label'] or 'nothing'}; mark it applied or interested first")
     acfg = cfg.get("applications", {})
-    resume = resume_text(resolve(acfg.get("resume", ".orca/drops/resume-latest.pdf")))
+    resume_path = resume_mod.master_path(cfg)
+    resume = resume_text(resume_path)
     profile = resolve(cfg.get("classifier", {}).get("profile", "profile.md")).read_text()
     model = acfg.get("model", "claude-opus-5-5")
     extra = load_extra(cfg, job_id)
@@ -213,7 +249,21 @@ def draft_application(cfg: dict[str, Any], store: Store, job_id: str, force: boo
     sources = [resume, profile, extra, row["description"] or "", row["title"] or "", row["company"] or ""]
     drafted = [draft["cover_letter"], draft["tailored_summary"], draft["headline"],
                *(b["rewrite"] for b in draft["bullet_edits"])]
-    files = render(draft, row, unsupported_numbers(drafted, sources), model)
+
+    t = draft.get("tailored_resume") or {}
+    tailored, tailoring = None, ""
+    if t.get("tailor") and resume_path.suffix == ".json":
+        tailored, skipped = resume_mod.apply_tailoring(resume_mod.load(resume_path), draft)
+        tailoring = f"Made a tailored copy (Tailored resume tab): {t.get('why', '')}"
+        if skipped:
+            tailoring += "\n\nNot applied (line not found; edit by hand if you want them):\n\n" + "\n".join(
+                f"- {x}" for x in skipped)
+        tailoring += "\n\nStretch rewrites are never applied automatically."
+    elif t:
+        tailoring = f"No tailored copy; the master resume fits: {t.get('why', '')}"
+    files = render(draft, row, unsupported_numbers(drafted, sources), model, tailoring)
+    if tailored is not None:
+        files[TAILORED] = json.dumps(tailored, indent=2, ensure_ascii=False)
 
     out = app_dir(cfg, job_id)
     out.mkdir(parents=True, exist_ok=True)
@@ -249,3 +299,7 @@ def save_extra(cfg: dict[str, Any], job_id: str, text: str) -> None:
     out = app_dir(cfg, job_id)
     out.mkdir(parents=True, exist_ok=True)
     (out / EXTRA).write_text(text.strip() + "\n" if text.strip() else "")
+
+
+def tailored_path(cfg: dict[str, Any], job_id: str) -> Path:
+    return app_dir(cfg, job_id) / TAILORED

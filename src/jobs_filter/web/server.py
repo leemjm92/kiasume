@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import applications
+from .. import applications, resume
 from ..config import ROOT, load_config, resolve
 from ..linkedin_session import STATE_KEY, lock_path
 from ..locks import PidLock, classify_lock, fetch_lock, other_processes
@@ -55,6 +55,16 @@ class DraftBody(BaseModel):
 class ExtraBody(BaseModel):
     id: str
     text: str
+
+
+class ResumeBody(BaseModel):
+    id: str | None = None  # None = the master resume, else that posting's tailored copy
+    resume: dict[str, Any]
+
+
+class TailorBody(BaseModel):
+    id: str
+    force: bool = False
 
 
 class FileBody(BaseModel):
@@ -120,6 +130,10 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         d["application"] = sorted(applications.list_files(cfg, id))
         d["can_draft"] = r["user_label"] in applications.ELIGIBLE_LABELS
         d["additional_info"] = applications.load_extra(cfg, id)
+        d["tailored_resume"] = applications.tailored_path(cfg, id).exists()
+        draft_json = applications.app_dir(cfg, id) / "draft.json"
+        d["tailoring"] = (json.loads(draft_json.read_text())["draft"].get("tailored_resume")
+                          if draft_json.exists() else None)
         return d
 
     @app.post("/api/label")
@@ -250,6 +264,59 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
             raise HTTPException(404, f"no {name} for {id}")
         return PlainTextResponse(files[name], media_type="text/markdown",
                                  headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    # -- resume: the master (data/resume.json) and per-posting tailored copies ---------------------
+
+    def resume_file(id: str | None) -> Any:
+        return resume.master_path(cfg) if not id else applications.tailored_path(cfg, id)
+
+    def load_resume(id: str | None) -> dict[str, Any]:
+        path = resume_file(id)
+        if not path.exists():
+            raise HTTPException(404, f"no tailored resume for {id}" if id else
+                                f"no resume at {path}; put your Reactive Resume JSON export there")
+        return resume.load(path)
+
+    @app.get("/api/resume")
+    def get_resume(id: str | None = None) -> dict[str, Any]:
+        return load_resume(id)
+
+    @app.post("/api/resume/save")
+    def save_resume(body: ResumeBody, s: Store = Depends(store)) -> dict[str, Any]:
+        if body.id and s.get(body.id) is None:
+            raise HTTPException(404, f"no posting {body.id}")
+        try:
+            resume.save(resume_file(body.id), body.resume)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"saved": True}
+
+    @app.post("/api/resume/tailor")
+    def tailor(body: TailorBody, s: Store = Depends(store)) -> dict[str, Any]:
+        """Start a tailored copy for a posting from the master, by hand (no model involved)."""
+        if s.get(body.id) is None:
+            raise HTTPException(404, f"no posting {body.id}")
+        if resume_file(body.id).exists() and not body.force:
+            raise HTTPException(409, "this posting already has a tailored resume")
+        resume.save(resume_file(body.id), load_resume(None))
+        return {"saved": True}
+
+    @app.get("/api/resume/html", response_class=Response)
+    def resume_html(id: str | None = None, page: str = "a4") -> Response:
+        if page not in resume.PAGES:
+            raise HTTPException(400, f"page must be one of {resume.PAGES}")
+        return Response(resume.render_html(load_resume(id), page, resume.photo_path(cfg)), media_type="text/html")
+
+    @app.get("/api/resume/pdf", response_class=Response)
+    def resume_pdf(id: str | None = None, page: str = "a4", s: Store = Depends(store)) -> Response:
+        if page not in resume.PAGES:
+            raise HTTPException(400, f"page must be one of {resume.PAGES}")
+        data = load_resume(id)
+        row = s.get(id) if id else None
+        pdf = resume.render_pdf(resume.render_html(data, page, resume.photo_path(cfg)), page)
+        name = resume.pdf_name(data, row["company"] if row else None)
+        return Response(pdf, media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     app.include_router(jobs.router, prefix="/api/jobs")
 

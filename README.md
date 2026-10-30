@@ -110,6 +110,9 @@ letter" button runs one Claude call (`[applications]` in
 - `resume-edits.md`: a tailored summary and rewrites of your existing bullets; stretches are flagged.
 - `notes.md`: requirements vs. your evidence, honest gaps, things to confirm, and any number in
   the drafts that appears nowhere in your resume, profile, additional information or the posting.
+- `resume.json`: only when the model judges it worth it, a tailored copy of your resume for this
+  posting (its safe bullet rewrites, optionally the summary and a headline, items hidden / shown,
+  sections reordered). Stretch rewrites are never applied. `notes.md` says why it did or didn't.
 
 Above the button, **Additional information** takes your own context for that posting (a relevant
 project, why this company, availability). It is saved to `data/applications/<id>/additional-info.md`
@@ -118,7 +121,23 @@ and only used the next time you press Draft / Redraft; saving it never starts a 
 The model only sees your resume (`[applications] resume`), `profile.md`, that additional information
 and the posting, and is told never to invent experience. Numbers in the drafts are checked against
 the same four sources. Still, review everything before sending. Edits made in the UI are
-saved in place; redrafting keeps the previous files as `.bak.md`.
+saved in place; redrafting keeps the previous files as `.bak.md` / `.bak.json`.
+
+## Resume
+
+Your resume lives in `data/resume.json` as a [Reactive Resume](https://github.com/reactive-resume/reactive-resume)
+JSON export (v5 shape), with the photo in `data/resume-photo.png` (both gitignored; paths under
+`[applications]`). The **Resume** button in the UI edits it: basics, summary, every section's items
+(fields, text with `- ` bullets, hide, reorder, add, delete) and section order, with a live preview.
+Fields the editor doesn't know are kept as they are, so the file can go back into Reactive Resume.
+Every save keeps the previous version in `data/resume-history/` (the last 20).
+
+Each posting's drafts panel has a **Resume** tab for that posting's tailored copy: the one a draft
+made, or one you start from the master by hand. Editing it never touches the master.
+
+**PDF** exports print the same HTML template as the preview (modelled on Reactive Resume's "onyx"
+layout, IBM Plex Serif) with your installed Google Chrome, as A4 pages or one free-form page
+sized to the content. Drafting reads this JSON as your resume; `profile.md` stays the classifier's input.
 
 Drafting only ever starts from that button. Marking a posting, fetching and ranking never
 draft anything, and there is no command-line or chat path that does.
@@ -132,6 +151,10 @@ Configured under `[classifier]` in `config.toml`:
 - `model` / `effort` default to `claude-haiku-5-5` / `medium`.
 
 ## Credits
+
+The resume's data model is Reactive Resume's (MIT, © Amruth Pillai); the template is a re-implementation of
+its "onyx" layout. Bundled fonts: IBM Plex Serif (SIL OFL 1.1, `src/jobs_filter/resume_assets/fonts/OFL.txt`).
+Contact icons are from [Lucide](https://lucide.dev) (ISC).
 
 The web UI reuses the stack, design tokens and job-streaming pattern of the lfm3 demo app. Application-writing
 guidance is adapted from the same upstream repo as the LinkedIn parser. The LinkedIn parser and the

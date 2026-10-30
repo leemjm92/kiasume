@@ -1,12 +1,13 @@
 // Triage screen: queue on the left, posting on the right (a bottom sheet on phones), status and
 // Fetch / Rank on top. Keyboard on desktop: j/k move, a/i/x/r mark, n note, o open the posting.
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { DownloadCloudIcon, InboxIcon, MoonIcon, SparklesIcon, SunIcon, TriangleAlertIcon } from 'lucide-react'
+import { DownloadCloudIcon, FileUserIcon, InboxIcon, MoonIcon, SparklesIcon, SunIcon, TriangleAlertIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Detail } from '@/components/Detail'
 import { FilterBar } from '@/components/FilterBar'
 import { EmptyHint, JobProgress, Pane } from '@/components/kit'
 import { Queue } from '@/components/Queue'
+import { ResumeEditor } from '@/components/ResumeEditor'
 import { StatusBar } from '@/components/StatusBar'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -35,6 +36,7 @@ export default function App() {
   const [filters, setFilters] = useState<Filters>(loadFilters)
   const [selected, setSelected] = useState<string | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [resumeOpen, setResumeOpen] = useState(false)
   const [last, setLast] = useState<Progress | null>(null)
   useEffect(() => localStorage.setItem(FILTER_KEY, JSON.stringify(filters)), [filters])
 
@@ -112,6 +114,7 @@ export default function App() {
             onClick={() => rankJob.start('/api/rank', {}).catch(() => {})}>
             <SparklesIcon />Rank{s?.pending ? <span className="tabular"> {s.pending}</span> : null}
           </BusyButton>
+          <Button variant="outline" size="lg" onClick={() => setResumeOpen(true)}><FileUserIcon />Resume</Button>
           <Button variant="ghost" size="icon" onClick={toggle} aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'}>
             {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
           </Button>
@@ -150,6 +153,16 @@ export default function App() {
           </Pane>
         )}
       </div>
+
+      {/* The master resume; per-posting tailored copies live in each posting's drafts. */}
+      <Sheet open={resumeOpen} onOpenChange={setResumeOpen}>
+        <SheetContent side={isDesktop ? 'right' : 'bottom'} className={isDesktop
+          ? 'flex flex-col gap-0 p-5 pt-10 data-[side=right]:w-[min(1400px,96vw)] data-[side=right]:sm:max-w-none'
+          : 'max-h-[92dvh] overflow-auto rounded-t-2xl p-5 pt-10'}>
+          <SheetHeader className="p-0 pb-2"><SheetTitle>Your resume</SheetTitle></SheetHeader>
+          {resumeOpen && <ResumeEditor className={isDesktop ? 'flex-1' : undefined} />}
+        </SheetContent>
+      </Sheet>
 
       {!isDesktop && (
         <Sheet open={sheetOpen && !!selected} onOpenChange={setSheetOpen}>

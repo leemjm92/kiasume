@@ -9,6 +9,7 @@ import { JobProgress } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { ResumeEditor } from '@/components/ResumeEditor'
 import { api } from '@/lib/api'
 import { useJob } from '@/lib/jobs'
 import { toast } from '@/lib/toast'
@@ -30,7 +31,7 @@ export function ApplicationPanel({ d }: { d: PostingDetail }) {
     void qc.invalidateQueries({ queryKey: ['application', d.id] })
   })
 
-  if (!d.can_draft && !d.application.length) return null
+  if (!d.can_draft && !d.application.length && !d.tailored_resume) return null
   const have = d.application.length > 0
 
   return (
@@ -47,17 +48,56 @@ export function ApplicationPanel({ d }: { d: PostingDetail }) {
         ? <JobProgress job={job} label="Drafting with Opus (1-3 min)" />
         : !have && <p className="text-xs text-muted-foreground">Uses only your resume, profile and the information below; anything it can't back up is listed under "Notes & checks".</p>}
       <ExtraInfo key={d.additional_info} id={d.id} text={d.additional_info} />
-      {have && files.data && (
-        <Tabs defaultValue="cover-letter.md">
-          <TabsList className="w-full">{TABS.map(t => <TabsTrigger key={t.name} value={t.name}>{t.text}</TabsTrigger>)}</TabsList>
-          {TABS.map(t => (
+      {(have && files.data || d.tailored_resume) && (
+        <Tabs defaultValue={have ? 'cover-letter.md' : 'resume'}>
+          <TabsList className="w-full">
+            {have && TABS.map(t => <TabsTrigger key={t.name} value={t.name}>{t.text}</TabsTrigger>)}
+            <TabsTrigger value="resume">Resume</TabsTrigger>
+          </TabsList>
+          {have && files.data && TABS.map(t => (
             <TabsContent key={t.name} value={t.name}>
               <FileEditor key={files.data[t.name] ?? ''} id={d.id} name={t.name} text={files.data[t.name] ?? ''} />
             </TabsContent>
           ))}
+          <TabsContent value="resume"><TailoredResume d={d} /></TabsContent>
         </Tabs>
       )}
+      {!have && !d.tailored_resume && !job.running && <TailoredResume d={d} />}
     </section>
+  )
+}
+
+// This posting's copy of your resume: made by a draft when the model thinks it's worth it, or by you.
+function TailoredResume({ d }: { d: PostingDetail }) {
+  const qc = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  async function start(force: boolean) {
+    if (force && !confirm('Replace this tailored resume with a fresh copy of your master resume?')) return
+    setBusy(true)
+    try {
+      await api('/api/resume/tailor', { id: d.id, force })
+      await qc.invalidateQueries({ queryKey: ['resume', d.id] })
+      await qc.invalidateQueries({ queryKey: ['posting', d.id] })
+    } finally { setBusy(false) }
+  }
+  if (!d.tailored_resume) {
+    return (
+      <div className="flex flex-col items-start gap-2 text-xs text-muted-foreground">
+        {d.tailoring && <p>The draft kept your master resume: {d.tailoring.why}</p>}
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void start(false)}>
+          Tailor a copy of your resume for this posting</Button>
+      </div>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-xs text-muted-foreground">
+        {d.tailoring?.tailor ? `Tailored by the draft: ${d.tailoring.why} ` : 'Your copy for this posting. '}
+        Your master resume is unchanged.{' '}
+        <button className="underline" disabled={busy} onClick={() => void start(true)}>Start over from the master</button>
+      </p>
+      <ResumeEditor key={d.id} id={d.id} className="h-[80vh]" />
+    </div>
   )
 }
 

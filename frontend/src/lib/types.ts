@@ -22,6 +22,7 @@ export type PostingDetail = {
   user_label: Label | null; user_note: string | null; user_label_at: string | null
   fit: Fit | null; score: number | null; payload: Verdict | null
   also_posted_at: string[]; application: string[]; can_draft: boolean; additional_info: string
+  tailored_resume: boolean; tailoring: { tailor: boolean; why: string } | null
 }
 
 export type Busy = { running: boolean; job_id: string | null; pid: number | null; where: 'ui' | 'cli' | null }
