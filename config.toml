@@ -314,6 +314,14 @@ queries = [
     "AI solutions architect",
     "AI platform engineer",
     "machine learning engineer",
+    "data scientist",
+    "data analyst",
+    "developer",
+    "software developer",
+    "software engineer",
+    "full stack developer",
+    "backend developer",
+    "python developer",
 ]
 
 # ---------------------------------------------------------------------------

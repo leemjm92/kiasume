@@ -108,3 +108,12 @@ def test_next_day_window():
     times = {next_day_start(NOW, [8, 11], rng) for _ in range(50)}
     assert all(t.date() == NOW.date() + timedelta(days=1) and 8 <= t.hour < 11 for t in times)
     assert len(times) > 10
+
+
+def test_queries_added_mid_session_join_it(tmp_path):
+    fake = FakeLinkedIn(per_query=25)
+    session, store, _ = make_session(tmp_path, fake)
+    assert session.run(max_rounds=1) == "paused"
+    session.src_cfg["queries"].append("d")
+    assert session.run() == "done"
+    assert set(session.state()["queries"]) == {"a", "b", "c", "d"}

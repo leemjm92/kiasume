@@ -97,6 +97,9 @@ class LinkedInSession:
             st = {"active": True, "started": self.now().isoformat(timespec="seconds"), "rounds": 0,
                   "queries": {q: {"page": 0, "done": False} for q in self.src_cfg.get("queries", [])}}
             self._save(st)
+        else:  # queries added to config.toml mid-session join the running session
+            for q in self.src_cfg.get("queries", []):
+                st["queries"].setdefault(q, {"page": 0, "done": False})
         return st
 
     def _finish(self, st: dict[str, Any], why: str) -> None:
