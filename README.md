@@ -11,6 +11,7 @@ sources ──list──> rule filters ──detail──> dedupe ──> SQLite
 |---|---|---|
 | `mcf` - MyCareersFuture | JSON API used by its website | Best SG coverage; structured salary, skills, level |
 | `careers_gov` - Careers@Gov | Home page's embedded job list + JSON-LD on each job page | `robots.txt` disallows `/api/`, so it's never called |
+| `workday` - Public Service (Workday) | JSON API behind the public service Workday careers site: keyword search + one detail per posting | Statutory boards and polytechnics (LTA, IMDA, MAS, EMA, JTC, HPB, ...), many not on Careers@Gov. Search terms in `[sources.workday]` plus every user's; the twin of a Careers@Gov posting is kept as a duplicate |
 | `ats` - company boards | Greenhouse / Lever / Ashby public APIs | One request per company; edit the list in `config.toml`. Overseas *remote* roles are kept if the description doesn't restrict hiring to other countries |
 | `linkedin` - guest endpoints | Logged-out search + detail HTML | Disallowed by LinkedIn's robots.txt and ToS; enabled by explicit opt-in with very conservative limits (below). Never uses your account |
 

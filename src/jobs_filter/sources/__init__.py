@@ -40,5 +40,6 @@ def all_sources() -> dict[str, type[Source]]:
     from .careers_gov import CareersGov
     from .linkedin import LinkedInGuest
     from .mcf import MyCareersFuture
+    from .workday import WorkdayPublicService
 
-    return {s.name: s for s in (MyCareersFuture, CareersGov, AtsBoards, LinkedInGuest)}
+    return {s.name: s for s in (MyCareersFuture, CareersGov, WorkdayPublicService, AtsBoards, LinkedInGuest)}

@@ -5,7 +5,7 @@ profile.md), their own marks, resume, applications and Claude sessions, under
 data/users/<id>/. The admin (super user) is the original single user: their search terms and
 title filters stay in config.toml; everyone else's live in their settings:
 
-    {"queries": [...],          # MyCareersFuture and LinkedIn search terms
+    {"queries": [...],          # MyCareersFuture, public service Workday and LinkedIn search terms
      "title_include": [...],    # keywords a title must contain (on every source, so the other
                                 #   users' search results don't all land in their queue)
      "title_exclude": [...],    # keywords that drop a title anywhere
@@ -193,7 +193,7 @@ def onboarded(store: Store) -> list[sqlite3.Row]:
 
 
 def user_queries(cfg: dict[str, Any], store: Store, source: str) -> dict[str, list[str]]:
-    """Each user's search terms for a keyword source (mcf, linkedin), the admin's from config
+    """Each user's search terms for a keyword source (mcf, workday, linkedin), the admin's from config
     (before there are users: config's, under "")."""
     out = {"": list(cfg.get("sources", {}).get(source, {}).get("queries", []))} if not store.users() else {}
     for u in onboarded(store):
@@ -207,7 +207,7 @@ def user_queries(cfg: dict[str, Any], store: Store, source: str) -> dict[str, li
 def source_config(cfg: dict[str, Any], store: Store, source: str) -> dict[str, Any]:
     """A source's config with every user's search terms (and company boards) merged in."""
     src = copy.deepcopy(cfg.get("sources", {}).get(source, {}))
-    if source in ("mcf", "linkedin"):
+    if source in ("mcf", "workday", "linkedin"):
         src["queries"] = list(dict.fromkeys(q for qs in user_queries(cfg, store, source).values() for q in qs))
     if source == "ats":
         seen = {(c["ats"], c["slug"]) for c in src.get("companies", [])}

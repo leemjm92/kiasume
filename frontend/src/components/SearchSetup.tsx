@@ -101,7 +101,7 @@ export function SearchFields({ s, onChange }: { s: SearchSettings; onChange: (s:
   return (
     <div className="flex flex-col gap-5">
       <TermsEditor label="Search terms" placeholder="e.g. data analyst" values={s.queries} onChange={v => onChange({ ...s, queries: v })}
-        hint="Searched on MyCareersFuture and LinkedIn, the way a recruiter would title the roles you want." />
+        hint="Searched on MyCareersFuture, the public service Workday site and LinkedIn, the way a recruiter would title the roles you want." />
       <TermsEditor label="Titles must contain one of" placeholder="e.g. analy" values={s.title_include}
         onChange={v => onChange({ ...s, title_include: v })}
         hint="Matched at the start of a word: “analy” catches analyst and analytics. Postings whose title has none of these never reach your list." />

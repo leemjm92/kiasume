@@ -32,6 +32,11 @@ min_interval_s = 3.0
 jitter_s = 2.0
 max_requests = 120
 
+[rate_limit.hosts."sggovterp.wd102.myworkdayjobs.com"]
+min_interval_s = 2.5
+jitter_s = 1.5
+max_requests = 150
+
 # As conservative as it gets: 9-18s between requests, a 30-120s pause on ~1 in
 # 5 requests, no retries of any kind, stop on the first 429, and stay away for
 # 24h after any 429 / 403 / 999 / login-wall redirect.
@@ -102,6 +107,37 @@ enabled = true
 max_details_per_run = 60
 # One request lists every public-sector job, so filter titles hard before fetching details.
 [sources.careers_gov.filters]
+title_include = [
+    '\bai\b', 'artificial intelligence', 'machine learning', '\bml\b', 'llm', 'gen(erative)?\s*ai',
+    'data scien', 'data analy', 'software', 'developer', 'full.?stack', 'back.?end', 'platform', 'devops', 'mlops',
+    'technologist', 'solution(s)? (architect|engineer)', 'product engineer', 'digital', 'automation',
+    'data engineer', 'cloud', 'agent',
+]
+
+# Public service Workday site: statutory boards and polytechnics, many not on Careers@Gov.
+# Keyword search (relevance order, 20 per page); the other users' search terms are added.
+# The same posting on Careers@Gov is caught as a duplicate (same agency + title).
+[sources.workday]
+enabled = true
+max_pages = 3                  # per search term
+max_details_per_run = 60
+queries = [
+    "AI engineer",
+    "artificial intelligence",
+    "machine learning",
+    "generative AI",
+    "LLM",
+    "data scientist",
+    "data analyst",
+    "data engineer",
+    "software engineer",
+    "software developer",
+    "full stack",
+    "developer",
+    "platform engineer",
+    "solutions architect",
+]
+[sources.workday.filters]
 title_include = [
     '\bai\b', 'artificial intelligence', 'machine learning', '\bml\b', 'llm', 'gen(erative)?\s*ai',
     'data scien', 'data analy', 'software', 'developer', 'full.?stack', 'back.?end', 'platform', 'devops', 'mlops',

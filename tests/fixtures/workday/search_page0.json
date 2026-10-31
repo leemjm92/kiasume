@@ -1,0 +1,56 @@
+{
+ "total": 29,
+ "jobPostings": [
+  {
+   "title": "Senior Data/Data Scientist (Contract)",
+   "externalPath": "/job/MAS-MAS-Building/Senior-Data-Data-Scientist--Contract-_JR-10000050248",
+   "locationsText": "MAS: MAS Building",
+   "postedOn": "Posted Today",
+   "bulletFields": [
+    "JR-10000050248"
+   ]
+  },
+  {
+   "title": "AI Engineer (AI Solution Branch)",
+   "externalPath": "/job/EMA-HQ/AI-Engineer-2--Data-and-Analytics-Department-_JR-10000049995",
+   "locationsText": "EMA HQ",
+   "postedOn": "Posted 18 Days Ago",
+   "bulletFields": [
+    "JR-10000049995"
+   ]
+  },
+  {
+   "title": "[LTA-RAOM] MGR / SNR / EXEC ENGINEER (DATA ANALYTICS & APPLICATIONS)",
+   "externalPath": "/job/Singapore/XMLNAME--LTA-RAOM--MGR---SNR---EXEC-ENGINEER--DATA-ANALYTICS---APPLICATIONS-_JR-10000055582",
+   "locationsText": "Singapore",
+   "postedOn": "Posted 8 Days Ago",
+   "bulletFields": [
+    "JR-10000055582"
+   ]
+  }
+ ],
+ "facets": [
+  {
+   "facetParameter": "Agency",
+   "descriptor": "Agency",
+   "values": [
+    {
+     "descriptor": "LTA Land Transport Authority",
+     "id": "b98daab97324015da4737e90d700389c",
+     "count": 6
+    },
+    {
+     "descriptor": "MAS Monetary Authority of Singapore",
+     "id": "b98daab97324018794d28990d7003f9c",
+     "count": 3
+    },
+    {
+     "descriptor": "IMD Info-communications Media Development Authority",
+     "id": "4c1e404d9cab1001aa4f2a7fb2fc0000",
+     "count": 3
+    }
+   ]
+  }
+ ],
+ "userAuthenticated": false
+}

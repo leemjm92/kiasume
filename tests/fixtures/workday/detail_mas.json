@@ -1,0 +1,47 @@
+{
+ "jobPostingInfo": {
+  "id": "3ae9287b248510015ee53e13bcce0000",
+  "title": "Senior Data/Data Scientist (Contract)",
+  "jobDescription": "<p><b>[What the role is]</b></p>MAS’ Data Analytics &amp; Engineering Division (DAE) is a specialised team within the Data Technology and Architecture (DTA) Department within the Technology Group (TG) in MAS.<br><br>DAE’s primary purpose is to partner internal MAS functions to generate business value through the enablement of effective and efficient use of data driven insights for business value creation. This is achieved through effective strategies, strong in-house development capability, standardization of processes, tooling enablement, establishing a product development mindset, promoting knowledge sharing within MAS and complementary external collaborations.<p></p><p><b>[What you will be working on]</b></p><ul><li><p>Lead advanced data science projects using sophisticated techniques to uncover insights, refine problem statements to solve challenges and deliver business value</p></li><li><p>Develop and implement AI/ML products with machine learning models, including Generative and Agentic AI frameworks, for specific business domains</p></li><li><p>Build web applications powered by machine learning and generative AI models, transitioning from proof-of-concept to production</p></li><li><p>Collaborate on cloud application architecture, contribute design and implementation</p></li><li><p>Conduct business analysis to recommend solutions for complex problems, utilising Agile methodologies for project delivery</p></li><li><p>Manage the full product lifecycle, from roadmap development to market launch, coordinating with cross-functional teams to ensure successful product delivery</p></li></ul><p></p><p><b>[What we are looking for]</b></p><ul><li><p>Minimum of 5 years relevant working experience in data science, machine learning, and statistical analysis</p></li><li><p>Proficiency in Python with familiarity in frontend frameworks</p></li><li><p>Strong understanding of complex machine learning algorithms, including Generative and Agentic AI frameworks, and their practical implementation</p></li><li><p>Extensive experience in data wrangling, advanced analytical techniques, and statistical techniques</p></li><li><p>Current knowledge in artificial intelligence and machine learning techniques and familiarity with relevant tools, frameworks, and open-source libraries</p></li><li><p>Familiarity with Agile frameworks and cloud computing concepts and services</p></li><li><p>Demonstrated ability to analyse business problems and develop effective solutions</p></li><li><p>Experience in product management, including go-to-market strategies and lifecycle management</p></li><li><p>Excellent communication skills with the ability to collaborate across diverse teams and stakeholders</p></li><li><p>Commitment to continuous learning and staying updated with the latest developments in data science and machine learning</p></li></ul><p></p><p>This is a 2-year contract role. All applicants will be notified on whether they are shortlisted or not within 4 weeks of the closing date of this job posting.</p><p></p><p>As part of the shortlisting process for this role, you may be required to complete a medical declaration and/or undergo further assessment.</p><p></p>",
+  "location": "MAS: MAS Building",
+  "postedOn": "Posted Today",
+  "startDate": "2026-10-31",
+  "timeType": "Full time",
+  "jobReqId": "JR-10000050248",
+  "jobPostingId": "Senior-Data-Data-Scientist--Contract-_JR-10000050248",
+  "jobPostingSiteId": "PublicServiceCareers",
+  "country": {
+   "descriptor": "Singapore",
+   "id": "80938777cac5440fab50d729f9634969"
+  },
+  "canApply": true,
+  "posted": true,
+  "includeResumeParsing": true,
+  "jobRequisitionLocation": {
+   "descriptor": "MAS: MAS Building",
+   "country": {
+    "descriptor": "Singapore",
+    "id": "80938777cac5440fab50d729f9634969",
+    "alpha2Code": "SG"
+   }
+  },
+  "externalUrl": "https://sggovterp.wd102.myworkdayjobs.com/PublicServiceCareers/job/MAS-MAS-Building/Senior-Data-Data-Scientist--Contract-_JR-10000050248",
+  "questionnaireId": "56d8c3da735b01704534ee84bf015280",
+  "endDate": "2026-11-16"
+ },
+ "hiringOrganization": {
+  "name": "MAS Monetary Authority of Singapore",
+  "url": ""
+ },
+ "similarJobs": [
+  {
+   "title": "Senior Data Engineer (EconTech) (Contract)",
+   "externalPath": "/job/MAS-MAS-Building/Senior-Data-Engineer--EconTech---Contract-_JR-10000055759",
+   "timeType": "Full time",
+   "locationsText": "MAS: MAS Building",
+   "postedOn": "Posted Today",
+   "startDate": "2026-10-31"
+  }
+ ],
+ "userAuthenticated": false
+}

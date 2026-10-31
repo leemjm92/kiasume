@@ -235,7 +235,7 @@ def test_fetch_job_reports_per_source_progress(env, monkeypatch):
     monkeypatch.setattr("jobs_filter.web.server.collect", fake_collect)
     snap = client.post("/api/fetch", json={}).json()
     job = _wait(snap["id"])
-    assert job.status == "done" and job.done == 2 and job.total == 3  # mcf, careers_gov, ats enabled
+    assert job.status == "done" and job.done == 2 and job.total == 4  # mcf, careers_gov, workday, ats enabled
     assert [i["type"] for i in job.items] == ["source_start", "source_done"] * 2
 
 

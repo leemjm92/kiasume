@@ -16,7 +16,7 @@ import { toast } from '@/lib/toast'
 
 type Settings = SearchSettings & {
   profile: string; is_admin: boolean
-  config?: { mcf: string[]; linkedin: string[]; title_exclude: string[] }
+  config?: { mcf: string[]; workday?: string[]; linkedin: string[]; title_exclude: string[] }
 }
 
 export function SettingsPage({ me }: { me: Me }) {
@@ -89,6 +89,7 @@ function ConfigSearch({ c }: { c: NonNullable<Settings['config']> }) {
   return (
     <Section title="What you search for" hint="Yours live in config.toml (as before): edit them there.">
       <span className="text-xs text-muted-foreground">MyCareersFuture</span>{list(c.mcf)}
+      <span className="text-xs text-muted-foreground">Public Service (Workday)</span>{list(c.workday ?? [])}
       <span className="text-xs text-muted-foreground">LinkedIn</span>{list(c.linkedin)}
     </Section>
   )

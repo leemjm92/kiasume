@@ -58,11 +58,11 @@ export const LABEL_TEXT: Record<Label, string> = Object.fromEntries(LABELS.map(l
 
 export const SOURCES = [
   { value: 'all', text: 'All sources' }, { value: 'mcf', text: 'MyCareersFuture' },
-  { value: 'careers_gov', text: 'Careers@Gov' }, { value: 'ats', text: 'Company boards' },
-  { value: 'linkedin', text: 'LinkedIn' },
+  { value: 'careers_gov', text: 'Careers@Gov' }, { value: 'workday', text: 'Public Service (Workday)' },
+  { value: 'ats', text: 'Company boards' }, { value: 'linkedin', text: 'LinkedIn' },
 ]
 export const SOURCE_SHORT: Record<string, string> = {
-  mcf: 'MCF', careers_gov: 'Careers@Gov', greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', linkedin: 'LinkedIn',
+  mcf: 'MCF', careers_gov: 'Careers@Gov', workday: 'Workday', greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', linkedin: 'LinkedIn',
 }
 export const REMOTE = [
   { value: 'all', text: 'Any work mode' }, { value: 'not_remote', text: 'Onsite / hybrid' },

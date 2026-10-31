@@ -325,6 +325,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         if m.is_admin:  # yours live in config.toml
             src = cfg.get("sources", {})
             out["config"] = {"mcf": src.get("mcf", {}).get("queries", []),
+                             "workday": src.get("workday", {}).get("queries", []),
                              "linkedin": src.get("linkedin", {}).get("queries", []),
                              "title_exclude": cfg.get("filters", {}).get("title_exclude", [])}
         return out

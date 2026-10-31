@@ -1,0 +1,47 @@
+{
+ "jobPostingInfo": {
+  "id": "7087abb94fbb1001664d4b5a80430000",
+  "title": "[LTA-RAOM] MGR / SNR / EXEC ENGINEER (DATA ANALYTICS & APPLICATIONS)",
+  "jobDescription": "<p><b>[What the role is]</b></p>DATA SCIENTIST / DATA ANALYTICS ENGINEER (ASSET MANAGEMENT (DATA &amp; ANALYTICS))<p></p><p><b>[What you will be working on]</b></p><p><span>You will be part of the Asset Management team focusing on data engineering and data analytics to support asset management use cases for the rail network. You will be responsible for designing and building data pipelines to prepare and optimize asset-related data for analytical applications while also involved as part of the implementation team to develop analytics solutions to drive asset management insights and enhance decision-making. You will work closely with teams from different disciplines within LTA, rail operators, system manufacturers on the data of the rail assets and on the rail asset management business use cases. You may also be required to review technical submissions and participate in the testing and commissioning of the data engineering/analytical decision support solutions. </span></p><p></p><p><span>Key Responsibilities:<br />• Design, develop, and maintain data pipelines to collect, process, and transform asset-related data from various sources for both engineering and analytical purposes.<br />• Ensure data integrity, quality, and accessibility by implementing best practices in data engineering and management.<br />• Collaborate with stakeholders to understand their data requirements and translate them into technical specifications for both data engineering and analytics projects.<br />• Conduct data analysis to identify trends, patterns, and insights that inform asset management practices and decision-making.<br />• Develop and implement data models and analytics frameworks that support business objectives and enhance asset performance.<br />• Create and maintain dashboards and visualizations that effectively communicate asset performance metrics and analytics findings to stakeholders.<br />• Implement and manage data within the organisation’s storage solutions (e.g., databases, data lakes) to facilitate efficient data retrieval, access and analysis.<br />• Work with cross-functional teams to prioritize and implement analytics-related user stories, ensuring timely delivery of data-driven insights.<br />• Document data engineering processes, data flows, and analytics workflows to support knowledge sharing and onboarding.<br />• Stay current with industry trends, tools, and best practices in data engineering and analytics to continuously improve processes and solutions.</span></p><p></p><p><b>[What we are looking for]</b></p><p><span>• Knowledge in Data Science, Computer Science, Engineering, or a related field.<br />• Relevant experience in both data engineering and data analytics, railway engineering or a similar role will be an advantage.<br />• Proficiency in data engineering tools, programming languages and data modelling techniques (e.g., Python, SQL, ETL tools) as well as analytics tools (e.g. Tableau, Power BI, LLM, ML models).<br />• Strong analytical and problem-solving skills, with a focus on data quality and performance optimization.<br />• Excellent written and verbal communication skills to effectively convey technical concepts to non-technical stakeholders.<br />• Ability to work independently and collaboratively in a team environment.<br />• A proactive mindset with a passion for leveraging data to drive improvements in asset management processes and outcomes.</span></p><p></p><p>As part of the shortlisting process for the role, you may be required to complete a medical declaration and / or undergo further assessment.</p>",
+  "location": "Singapore",
+  "postedOn": "Posted 8 Days Ago",
+  "startDate": "2026-10-23",
+  "timeType": "Full time",
+  "jobReqId": "JR-10000055582",
+  "jobPostingId": "XMLNAME--LTA-RAOM--MGR---SNR---EXEC-ENGINEER--DATA-ANALYTICS---APPLICATIONS-_JR-10000055582",
+  "jobPostingSiteId": "PublicServiceCareers",
+  "country": {
+   "descriptor": "Singapore",
+   "id": "80938777cac5440fab50d729f9634969"
+  },
+  "canApply": true,
+  "posted": true,
+  "includeResumeParsing": true,
+  "jobRequisitionLocation": {
+   "descriptor": "LTA HSO B11 01",
+   "country": {
+    "descriptor": "Singapore",
+    "id": "80938777cac5440fab50d729f9634969",
+    "alpha2Code": "SG"
+   }
+  },
+  "externalUrl": "https://sggovterp.wd102.myworkdayjobs.com/PublicServiceCareers/job/Singapore/XMLNAME--LTA-RAOM--MGR---SNR---EXEC-ENGINEER--DATA-ANALYTICS---APPLICATIONS-_JR-10000055582",
+  "questionnaireId": "56d8c3da735b01704534ee84bf015280",
+  "endDate": "2026-11-27"
+ },
+ "hiringOrganization": {
+  "name": "LTA Land Transport Authority",
+  "url": ""
+ },
+ "similarJobs": [
+  {
+   "title": "[LTA-PT] DEPUTY/ASSISTANT MANAGER, BUS SERVICE STANDARDS",
+   "externalPath": "/job/Singapore/XMLNAME--LTA-PT--DEPUTY-ASSISTANT-MANAGER--BUS-SERVICE-STANDARDS_JR-10000054223",
+   "timeType": "Full time",
+   "locationsText": "Singapore",
+   "postedOn": "Posted 12 Days Ago",
+   "startDate": "2026-10-19"
+  }
+ ],
+ "userAuthenticated": false
+}

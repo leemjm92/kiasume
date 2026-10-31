@@ -1,0 +1,228 @@
+{
+ "total": 969,
+ "jobPostings": [
+  {
+   "title": "Assistant Director - Deputy Director (Market & Regulatory Design)",
+   "externalPath": "/job/EMA-HQ/Assistant-Director---Deputy-Director--Market---Regulatory-Design-_JR-10000056941",
+   "locationsText": "EMA HQ",
+   "postedOn": "Posted Today",
+   "bulletFields": [
+    "JR-10000056941"
+   ]
+  }
+ ],
+ "facets": [
+  {
+   "facetParameter": "Agency",
+   "descriptor": "Agency",
+   "values": [
+    {
+     "descriptor": "LTA Land Transport Authority",
+     "id": "b98daab97324015da4737e90d700389c",
+     "count": 152
+    },
+    {
+     "descriptor": "IMD Info-communications Media Development Authority",
+     "id": "4c1e404d9cab1001aa4f2a7fb2fc0000",
+     "count": 81
+    },
+    {
+     "descriptor": "ITE Institute of Technical Education",
+     "id": "b3aeac72d2570101cb1f9e3c141f0000",
+     "count": 79
+    },
+    {
+     "descriptor": "RPO Republic Polytechnic",
+     "id": "26a21744a99701e9cbff9c91d700649c",
+     "count": 56
+    },
+    {
+     "descriptor": "JTC JTC Corporation",
+     "id": "5c9588b9c4ba1001e7242f9fb5fc0000",
+     "count": 52
+    },
+    {
+     "descriptor": "NYP Nanyang Polytechnic",
+     "id": "b98daab97324017495330391d700629c",
+     "count": 43
+    },
+    {
+     "descriptor": "MAS Monetary Authority of Singapore",
+     "id": "b98daab97324018794d28990d7003f9c",
+     "count": 37
+    },
+    {
+     "descriptor": "SLA Singapore Land Authority",
+     "id": "8cd2fc30cfd30101cb206d8fadd50000",
+     "count": 35
+    },
+    {
+     "descriptor": "NEA National Environment Agency",
+     "id": "dbf03033a5cb1001aa4f4fc8761c0000",
+     "count": 26
+    },
+    {
+     "descriptor": "EDB Economic Development Board",
+     "id": "3a4744782d68100199b24454ae100000",
+     "count": 26
+    },
+    {
+     "descriptor": "HDB Housing & Development Board",
+     "id": "6507d5e39ebb1001e721388917950000",
+     "count": 23
+    },
+    {
+     "descriptor": "BCA Building and Construction Authority",
+     "id": "13b5c1ba82c301015565dc5d4aea0000",
+     "count": 22
+    },
+    {
+     "descriptor": "PAS People's Association",
+     "id": "3427cbd5673a0101cb2030debee30000",
+     "count": 21
+    },
+    {
+     "descriptor": "MPA Maritime and Port Authority of Singapore",
+     "id": "311b26dce5d50101555b1e59cfd60000",
+     "count": 21
+    },
+    {
+     "descriptor": "SSG SkillsFuture Singapore Agency",
+     "id": "27bc56da9e6a011ee5a79d800407e809",
+     "count": 20
+    },
+    {
+     "descriptor": "CAA Civil Aviation Authority of Singapore",
+     "id": "7f57e2e557a50101cb1fb8ecdb190000",
+     "count": 20
+    },
+    {
+     "descriptor": "TPO Temasek Polytechnic",
+     "id": "41eabeb3c1bb0139d1332892d700bb97",
+     "count": 20
+    },
+    {
+     "descriptor": "EMA Energy Market Authority",
+     "id": "41eabeb3c1bb014cef7eca90d7008397",
+     "count": 20
+    },
+    {
+     "descriptor": "WSG Workforce Singapore Agency",
+     "id": "27bc56da9e6a01fa3edd70800407b709",
+     "count": 19
+    },
+    {
+     "descriptor": "SPO Singapore Polytechnic",
+     "id": "41eabeb3c1bb01d2bf43ae91d700a697",
+     "count": 18
+    },
+    {
+     "descriptor": "HPB Health Promotion Board",
+     "id": "27bc56da9e6a01a4bc128b800407d309",
+     "count": 17
+    },
+    {
+     "descriptor": "STB Singapore Tourism Board",
+     "id": "66ff94e2e8021001aa4fa9fbcebe0000",
+     "count": 17
+    },
+    {
+     "descriptor": "PUB Public Utilities Board - SGP",
+     "id": "f3dfa9d11a571001e7254833e6300000",
+     "count": 16
+    },
+    {
+     "descriptor": "NPB National Parks Board",
+     "id": "490f10c2e0af100199b2ea747e4e0000",
+     "count": 16
+    },
+    {
+     "descriptor": "NPO Ngee Ann Polytechnic",
+     "id": "26a21744a99701eb87f94991d7004f9c",
+     "count": 12
+    },
+    {
+     "descriptor": "SDC-SLM Sentosa Leisure Management Pte. Ltd.",
+     "id": "bc40ecaf82391001fdda4eef2c5b0000",
+     "count": 11
+    },
+    {
+     "descriptor": "ESG Enterprise Singapore",
+     "id": "af108f0445cc100199b28abe5be10000",
+     "count": 11
+    },
+    {
+     "descriptor": "SCB Science Centre Board",
+     "id": "7c2a743ff9be1001999e827c60260000",
+     "count": 10
+    },
+    {
+     "descriptor": "IRA Inland Revenue Authority of Singapore",
+     "id": "b3aeac72d2570101cb1f8c32fd000000",
+     "count": 9
+    },
+    {
+     "descriptor": "SFA Singapore Food Agency",
+     "id": "c31837caf2a5100199b2c79d4a3a0000",
+     "count": 8
+    },
+    {
+     "descriptor": "HSA Health Sciences Authority",
+     "id": "27bc56da9e6a01dd1b8297800407e109",
+     "count": 7
+    },
+    {
+     "descriptor": "CDA Communicable Diseases Agency",
+     "id": "e380ac5c73d31001fdda3547d3a10000",
+     "count": 7
+    },
+    {
+     "descriptor": "NAC National Arts Council",
+     "id": "bd33bc9ee7af100199b2c3f0082e0000",
+     "count": 7
+    },
+    {
+     "descriptor": "URA Urban Redevelopment Authority",
+     "id": "3b4cc82ffd8c0101cb2072624cef0000",
+     "count": 7
+    },
+    {
+     "descriptor": "NLB National Library Board",
+     "id": "27bc56da9e6a012ad85768800407b009",
+     "count": 6
+    },
+    {
+     "descriptor": "MUI Majlis Ugama Islam Singapura",
+     "id": "b98daab9732401c34d1c9d90d7004d9c",
+     "count": 5
+    },
+    {
+     "descriptor": "NCS National Council of Social Service",
+     "id": "926c502da7590101cb1f799581360000",
+     "count": 4
+    },
+    {
+     "descriptor": "ISE ISEAS-Yusof Ishak Institute",
+     "id": "fcff080ad0fa019440129f90d7002ba4",
+     "count": 3
+    },
+    {
+     "descriptor": "GVT Government Technology Agency (GovTech)",
+     "id": "27bc56da9e6a01dcff9491800407da09",
+     "count": 1
+    },
+    {
+     "descriptor": "SDC-SCRM Sentosa Cove Resort Management Pte. Ltd.",
+     "id": "e380ac5c73d31001fdda654442d50000",
+     "count": 1
+    },
+    {
+     "descriptor": "NHB National Heritage Board",
+     "id": "926c502da7590101cb1fca8e34370000",
+     "count": 1
+    }
+   ]
+  }
+ ],
+ "userAuthenticated": false
+}
