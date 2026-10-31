@@ -6,7 +6,8 @@ sections, customSections, metadata) kept in data/resume.json and edited in the U
 - `apply_tailoring` makes a per-posting copy from a draft (summary, headline, safe bullet
   rewrites, hidden/shown items, section order); the master is never changed by a draft;
 - `render_html` is one template modelled on Reactive Resume's "onyx" layout, and `render_pdf`
-  prints it with your installed Google Chrome (A4 pages or one free-form page).
+  prints it with your installed Google Chrome (A4 pages or one free-form page);
+- `letter_html` lays out a cover letter's markdown in the same font, for the same printer.
 
 Fields this module doesn't know are carried through untouched, so the file can be imported
 back into Reactive Resume. Its data model is Reactive Resume's (MIT, (c) Amruth Pillai).
@@ -547,9 +548,34 @@ def render_pdf(html_text: str, page: str = "a4") -> bytes:
             browser.close()
 
 
-def pdf_name(data: dict[str, Any], company: str | None = None) -> str:
+def pdf_name(data: dict[str, Any], company: str | None = None, kind: str = "Resume") -> str:
     """ASCII only: it goes into a Content-Disposition header."""
     clean = lambda v: re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 .&-]+", "", v or "")).strip()  # noqa: E731
     name = clean(data.get("basics", {}).get("name")) or "Resume"
     tail = f" - {clean(company)}" if clean(company) else ""
-    return f"{name} Resume{tail}.pdf"
+    return f"{name} {kind}{tail}.pdf"
+
+
+# -- cover letters ------------------------------------------------------------------------------
+
+def letter_html(md: str) -> str:
+    """A cover letter's markdown as an A4 page in the resume's font, for render_pdf. Handles what
+    the letters use: paragraphs, "- " bullet blocks and **bold** (a "# " heading line is dropped)."""
+    out = []
+    for block in re.split(r"\n\s*\n", md.strip()):
+        lines = [ln.rstrip() for ln in block.split("\n") if not ln.startswith("# ")]
+        if not lines:
+            continue
+        bold = lambda t: re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(t))  # noqa: E731
+        if all(ln.startswith(("- ", "* ")) for ln in lines):
+            out.append("<ul>" + "".join(f"<li>{bold(ln[2:])}</li>" for ln in lines) + "</ul>")
+        else:
+            out.append("<p>" + "<br>".join(bold(ln) for ln in lines) + "</p>")
+    faces = "".join(
+        f"@font-face{{font-family:Plex;font-weight:{w};src:url(data:font/woff2;base64,"
+        f"{base64.b64encode((ASSETS / 'fonts' / f'ibm-plex-serif-latin-{w}-normal.woff2').read_bytes()).decode()})}}"
+        for w in (400, 600))
+    return (f"<!doctype html><html><head><meta charset=utf-8><style>{faces}"
+            "@page{size:A4;margin:22mm} body{font-family:Plex,serif;font-size:10.5pt;line-height:1.5;color:#111}"
+            "p{margin:0 0 9pt} ul{margin:0 0 9pt;padding-left:16pt} li{margin-bottom:4pt} b{font-weight:600}"
+            f"</style></head><body>{''.join(out)}</body></html>")

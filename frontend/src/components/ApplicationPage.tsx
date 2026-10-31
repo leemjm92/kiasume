@@ -3,13 +3,15 @@
 // at once, comment on any line and send comments back to the Claude session that wrote the draft.
 // The manual editor sits beside the review, open by default. Discard draft moves the work to a backup
 // folder: either just the resume copy (with its changes and the Claude session) or everything.
+// Applied (with or without a draft) records the application and keeps a PDF of what was sent.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArchiveIcon, ArrowLeftIcon, CheckIcon, ChevronDownIcon, DownloadIcon, ExternalLinkIcon, MessageSquarePlusIcon,
+  ArchiveIcon, ArrowLeftIcon, CheckIcon, SendHorizontalIcon, ChevronDownIcon, DownloadIcon, ExternalLinkIcon, MessageSquarePlusIcon,
   RefreshCwIcon, SendIcon, Trash2Icon, TriangleAlertIcon, XIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ExtraInfo, FileEditor } from '@/components/ApplicationPanel'
+import { ExtraInfo, FileEditor, SentFiles } from '@/components/ApplicationPanel'
+import { AppliedDialog } from '@/components/AppliedDialog'
 import { EmptyHint, JobProgress } from '@/components/kit'
 import { ResumeEditor } from '@/components/ResumeEditor'
 import { Badge } from '@/components/ui/badge'
@@ -42,6 +44,7 @@ export function ApplicationPage({ id }: { id: string }) {
   const files = useQuery({ queryKey: ['application', id], enabled: !!posting.data?.application.length,
     queryFn: () => api<Record<string, string>>(`/api/application?id=${enc(id)}`) })
   const [rev, setRev] = useState(0)
+  const [applying, setApplying] = useState(false)
 
   const refresh = useCallback(() => {
     setRev(n => n + 1)
@@ -82,8 +85,18 @@ export function ApplicationPage({ id }: { id: string }) {
           {drafted ? <><RefreshCwIcon />Redraft</> : 'Draft resume changes + cover letter'}
         </Button>
         {(drafted || r.tailored || r.session) && <DiscardDraft id={id} r={r} busy={busy} onDone={refresh} />}
+        <Button variant="outline" disabled={busy} onClick={() => setApplying(true)}>
+          <SendHorizontalIcon />{d.events.some(e => e.stage === 'applied') ? 'Update applied' : 'Applied…'}
+        </Button>
       </header>
       <JobProgress job={draft} label="Drafting with Opus (1-3 min)" />
+      <AppliedDialog id={id} open={applying} onOpenChange={setApplying} />
+      {d.sent.length > 0 && (
+        <section className="flex flex-col gap-1.5 rounded-xl border px-3 py-2">
+          <h2 className="text-sm font-medium">What you sent</h2>
+          <SentFiles id={id} sent={d.sent} />
+        </section>
+      )}
 
       <AdditionalInfo d={d} />
 

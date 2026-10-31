@@ -1,7 +1,9 @@
 // Your verdict on a posting, plus an optional note. Marks feed the classifier as calibration.
-// On phones the bar sticks to the bottom of the sheet with large tap targets.
+// On phones the bar sticks to the bottom of the sheet with large tap targets. Applied opens the Applied
+// dialog (date, what was sent); un-marking applied keeps the application's timeline.
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { AppliedDialog } from '@/components/AppliedDialog'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Textarea } from '@/components/ui/textarea'
@@ -14,9 +16,13 @@ export function MarkBar({ d, onMarked, sticky }: { d: PostingDetail; onMarked: (
   const qc = useQueryClient()
   const [note, setNote] = useState(d.user_note ?? '')
   const [saving, setSaving] = useState(false)
+  const [applying, setApplying] = useState(false)
 
   async function choose(label: Label) {
     const clear = d.user_label === label
+    if (label === 'applied' && !clear) { setApplying(true); return }
+    if (label === 'applied' && d.events.length
+        && !confirm('Un-mark applied? The application’s timeline stays on the Applications tab.')) return
     setSaving(true)
     try {
       await mark(qc, d.id, clear ? null : label, note.trim() || null)
@@ -43,6 +49,7 @@ export function MarkBar({ d, onMarked, sticky }: { d: PostingDetail; onMarked: (
         className="min-h-0 resize-none text-sm" onBlur={() => {
           if (d.user_label && note.trim() !== (d.user_note ?? '')) void mark(qc, d.id, d.user_label, note.trim() || null)
         }} />
+      <AppliedDialog id={d.id} open={applying} onOpenChange={setApplying} onDone={() => onMarked(true)} />
     </section>
   )
 }

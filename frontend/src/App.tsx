@@ -3,6 +3,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DownloadCloudIcon, FileUserIcon, InboxIcon, LogOutIcon, MoonIcon, SettingsIcon, SparklesIcon, SunIcon, TriangleAlertIcon, UserRoundIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { AppliedDialog } from '@/components/AppliedDialog'
 import { Detail } from '@/components/Detail'
 import { FilterBar } from '@/components/FilterBar'
 import { EmptyHint, JobProgress, Pane } from '@/components/kit'
@@ -41,6 +42,7 @@ export default function App({ me }: { me: Me }) {
   useEffect(() => { if (selected) sessionStorage.setItem('jf-selected', selected) }, [selected])
   const [sheetOpen, setSheetOpen] = useState(false)
   const [resumeOpen, setResumeOpen] = useState(false)
+  const [applyFor, setApplyFor] = useState<string | null>(null)  // q: the Applied dialog for this posting
   const [last, setLast] = useState<Progress | null>(null)
   useEffect(() => localStorage.setItem(FILTER_KEY, JSON.stringify(filters)), [filters])
 
@@ -81,14 +83,16 @@ export default function App({ me }: { me: Me }) {
     if (!isDesktop) return
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement
-      if (t.closest('input, textarea, [role="combobox"], [role="listbox"]') || e.metaKey || e.ctrlKey || e.altKey) return
+      if (t.closest('input, textarea, [role="combobox"], [role="listbox"], [role="dialog"]') || e.metaKey || e.ctrlKey
+          || e.altKey || applyFor) return
       if (e.key === 'k') move(1)
       else if (e.key === 'j') move(-1)
       else if (e.key === 'n') { e.preventDefault(); document.getElementById(NOTE_ID)?.focus() }
       else if (e.key === 'o' && active) window.open(items.find(p => p.id === active)?.url, '_blank', 'noreferrer')
       else {
         const l = LABELS.find(x => x.key === e.key)
-        if (l && active) {
+        if (l?.value === 'applied' && active) setApplyFor(active)
+        else if (l && active) {
           const id = active
           afterMark(true)
           void mark(qc, id, l.value, null).then(() => toast(`Marked ${l.text.toLowerCase()}`, 'success'))
@@ -178,6 +182,9 @@ export default function App({ me }: { me: Me }) {
           {resumeOpen && <ResumeEditor className={isDesktop ? 'flex-1' : undefined} />}
         </SheetContent>
       </Sheet>
+
+      {applyFor && <AppliedDialog id={applyFor} open onOpenChange={o => { if (!o) setApplyFor(null) }}
+        onDone={() => { if (applyFor === active) afterMark(true) }} />}
 
       {!isDesktop && (
         <Sheet open={sheetOpen && !!selected} onOpenChange={setSheetOpen}>

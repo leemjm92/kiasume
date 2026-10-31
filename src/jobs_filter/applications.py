@@ -13,9 +13,12 @@ user's own, from users.for_user):
     session.json       the Claude session id, its system prompt and the conversation so far
     cover-letter.md, notes.md, resume-edits.md, draft.json, additional-info.md
     resume-history/    earlier versions of resume.json
+    sent/<time>/       what you sent, snapshotted by the Applied dialog: resume.pdf (+ the
+                       resume.json it was printed from), cover-letter.pdf (+ .md), sent.json
 
 Discard (the page's Discard draft button) moves the folder, or just its resume copy, changes and
-session, to data/users/<user>/applications-discarded/; nothing is deleted.
+session, to data/users/<user>/applications-discarded/; nothing is deleted. sent/ always stays:
+it is a record of what went out, not a draft.
 
 Guardrails:
 - the model only sees your resume, profile.md, the posting and the additional information you
@@ -448,6 +451,76 @@ def revise_application(cfg: dict[str, Any], store: Store, job_id: str, instructi
     return {"reply": result["reply"], "changes": len(new), "cover_letter": bool(letter)}
 
 
+# -- what was sent (the Applied dialog) ------------------------------------------------------------------
+
+SENT = "sent"
+SENT_FILES = ("resume.pdf", "resume.json", "cover-letter.pdf", "cover-letter.md")
+RESUME_CHOICES = ("tailored", "master")
+COVER_CHOICES = ("drafted", "upload", "none")
+_STAMP = re.compile(r"^\d{8}-\d{6}(-\d+)?$")
+
+
+def has_letter(cfg: dict[str, Any], job_id: str) -> bool:
+    return (app_dir(cfg, job_id) / "cover-letter.md").exists()
+
+
+def list_sent(cfg: dict[str, Any], job_id: str) -> list[dict[str, Any]]:
+    """Snapshots of what was sent, newest first: {stamp, files, resume, cover}."""
+    root = app_dir(cfg, job_id) / SENT
+    out = []
+    for d in sorted(root.iterdir(), reverse=True) if root.is_dir() else []:
+        if d.is_dir() and _STAMP.match(d.name):
+            out.append({"stamp": d.name, **_read(d / "sent.json", {}),
+                        "files": [n for n in SENT_FILES if (d / n).exists()]})
+    return out
+
+
+def sent_file(cfg: dict[str, Any], job_id: str, stamp: str, name: str) -> Path | None:
+    if not _STAMP.match(stamp) or name not in SENT_FILES:
+        return None
+    path = app_dir(cfg, job_id) / SENT / stamp / name
+    return path if path.is_file() else None
+
+
+def snapshot_sent(cfg: dict[str, Any], job_id: str, resume_choice: str, cover_choice: str,
+                  cover_pdf: bytes | None = None, on_date: str | None = None,
+                  render=None) -> str:
+    """Print what was sent into sent/<time>/ and return <time>. Everything is rendered before the
+    folder is written, so a failed print leaves no half snapshot. `render` is injectable for tests."""
+    if resume_choice not in RESUME_CHOICES or cover_choice not in COVER_CHOICES:
+        raise ValueError("unknown resume or cover letter choice")
+    source = tailored_path(cfg, job_id) if resume_choice == "tailored" else resume_mod.master_path(cfg)
+    if not source.exists():
+        raise FileNotFoundError("this posting has no tailored resume" if resume_choice == "tailored"
+                                else "no resume yet: add yours under Settings")
+    data = resume_mod.load(source)
+    render = render or resume_mod.render_pdf
+    files: dict[str, bytes] = {
+        "resume.pdf": render(resume_mod.render_html(data, "a4", resume_mod.photo_path(cfg)), "a4"),
+        "resume.json": json.dumps(data, indent=1, ensure_ascii=False).encode()}
+    if cover_choice == "drafted":
+        letter = app_dir(cfg, job_id) / "cover-letter.md"
+        if not letter.exists():
+            raise FileNotFoundError("this posting has no drafted cover letter")
+        md = letter.read_text()
+        files["cover-letter.pdf"] = render(resume_mod.letter_html(md), "a4")
+        files["cover-letter.md"] = md.encode()
+    elif cover_choice == "upload":
+        if not cover_pdf or not cover_pdf.startswith(b"%PDF"):
+            raise ValueError("the uploaded cover letter isn't a PDF")
+        files["cover-letter.pdf"] = cover_pdf
+    root = app_dir(cfg, job_id) / SENT
+    stamp, n = f"{datetime.now():%Y%m%d-%H%M%S}", 1
+    dest = root / stamp
+    while dest.exists():
+        dest, n = root / f"{stamp}-{n}", n + 1
+    dest.mkdir(parents=True)
+    for name, blob in files.items():
+        (dest / name).write_bytes(blob)
+    _write(dest / "sent.json", {"at": _now(), "on_date": on_date, "resume": resume_choice, "cover": cover_choice})
+    return dest.name
+
+
 # -- discard ---------------------------------------------------------------------------------------------
 
 DISCARD_MODES = ("all", "resume")
@@ -472,7 +545,7 @@ def discard_application(cfg: dict[str, Any], job_id: str, mode: str) -> dict[str
     if not src.is_dir():
         parts = []
     elif mode == "all":
-        parts = [src]
+        parts = [src] if any(p.name != SENT for p in src.iterdir()) else []
     else:
         parts = sorted({p for pat in _RESUME_PARTS for p in src.glob(pat)})
     if not parts:
@@ -484,6 +557,9 @@ def discard_application(cfg: dict[str, Any], job_id: str, mode: str) -> dict[str
     dest.parent.mkdir(parents=True, exist_ok=True)
     if mode == "all":
         src.rename(dest)  # one rename: the posting is never half-discarded
+        if (dest / SENT).is_dir():  # ...then the record of what was sent goes back
+            src.mkdir()
+            (dest / SENT).rename(src / SENT)
     else:
         dest.mkdir()
         for p in parts:

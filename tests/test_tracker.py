@@ -75,7 +75,7 @@ def test_stage_derivation_and_no_reply():
     assert tracker.state([*iv, _ev("rejected", "2026-10-20")], None, CFG, now=d("2026-12-01"))["follow_up"] is False
 
 
-def test_events_api_add_edit_delete(env):
+def test_events_api_add_edit_delete(env):  # noqa: F811
     cfg, client = env
     assert client.post("/api/applications/event", json={"id": "mcf:0", "stage": "interview"}).status_code == 409
     client.post("/api/label", json={"id": "mcf:0", "label": "applied"})  # creates the applied event, today
@@ -111,7 +111,7 @@ def test_events_api_add_edit_delete(env):
     assert client.post("/api/applications/event", json={"id": "mcf:0", "stage": "ghosted"}).status_code == 422
 
 
-def test_events_are_per_user_and_need_a_login(env):
+def test_events_are_per_user_and_need_a_login(env):  # noqa: F811
     cfg, client = env
     client.post("/api/label", json={"id": "mcf:0", "label": "applied"})
     event_id = client.get("/api/applications").json()[0]["events"][0]["id"]
@@ -173,7 +173,7 @@ def test_analytics_on_a_small_fixture(tmp_path):
     assert (rt["private"]["applications"], rt["private"]["responses"], rt["private"]["median_days"]) == (3, 1, 3)
 
 
-def test_stats_route(env):
+def test_stats_route(env):  # noqa: F811
     cfg, client = env
     assert client.get("/api/applications/stats").json()["total"] == 0
     client.post("/api/label", json={"id": "mcf:0", "label": "applied"})

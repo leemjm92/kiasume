@@ -136,6 +136,15 @@ class EventDeleteBody(BaseModel):
     event_id: int
 
 
+class AppliedBody(BaseModel):
+    id: str
+    on_date: datetime.date | None = None  # default today
+    note: str | None = None
+    resume: Literal["tailored", "master"] = "master"
+    cover: Literal["drafted", "upload", "none"] = "none"
+    cover_pdf_base64: str | None = None  # cover == "upload"
+
+
 class LoginBody(BaseModel):
     id: str
     password: str
@@ -490,6 +499,9 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         d["additional_info"] = applications.load_extra(m.cfg, id)
         d["tailored_resume"] = applications.tailored_path(m.cfg, id).exists()
         d["pending_changes"] = len(applications.load_changes(m.cfg, id))
+        d["has_letter"] = applications.has_letter(m.cfg, id)
+        d["sent"] = applications.list_sent(m.cfg, id)
+        d["events"] = [tracker.event_dict(e) for e in s.events(m.id, id)]
         return d
 
     @app.post("/api/label")
@@ -546,6 +558,62 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         s.update_event(m.id, body.event_id, **fields)
         tracker.renumber(s, m.id, e["job_id"])
         return {"application": one_application(m, s, e["job_id"])}
+
+    @app.post("/api/applied")
+    def applied(body: AppliedBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
+        """The Applied dialog: record the applied event (one per posting; again = change its date
+        and note), mark the posting applied, then snapshot the resume and cover letter that were
+        sent. The application is recorded even if printing fails; that comes back as snapshot_error."""
+        r = s.get(body.id, m.id)
+        if r is None:
+            raise HTTPException(404, f"no posting {body.id}")
+        if body.resume == "tailored" and not applications.tailored_path(m.cfg, body.id).exists():
+            raise HTTPException(400, "this posting has no tailored resume")
+        if body.cover == "drafted" and not applications.has_letter(m.cfg, body.id):
+            raise HTTPException(400, "this posting has no drafted cover letter")
+        pdf = None
+        if body.cover == "upload":
+            try:
+                pdf = base64.b64decode(body.cover_pdf_base64 or "", validate=True)
+            except ValueError as e:
+                raise HTTPException(400, "send the PDF base64-encoded") from e
+            if len(pdf) > MAX_PDF_BYTES:
+                raise HTTPException(413, "PDF over 10 MB")
+            if not pdf.startswith(b"%PDF"):
+                raise HTTPException(400, "that isn't a PDF")
+        on = (body.on_date or tracker.today()).isoformat()
+        note = (body.note or "").strip() or None
+        existing = next((e for e in s.events(m.id, body.id) if e["stage"] == "applied"), None)
+        if existing:
+            s.update_event(m.id, existing["id"], on_date=on, note=note)
+            event_id = existing["id"]
+        else:
+            event_id = s.add_event(m.id, body.id, "applied", on, note)
+        if r["user_label"] != "applied":
+            s.set_label(body.id, "applied", r["user_note"], m.id)
+        stamp, error = None, None
+        try:
+            stamp = applications.snapshot_sent(m.cfg, body.id, body.resume, body.cover, pdf, on)
+            meta = json.loads(s.event(m.id, event_id)["meta"] or "{}")
+            s.update_event(m.id, event_id, meta={**meta, "sent": stamp})
+        except Exception as e:  # recorded anyway; the dialog says what went wrong
+            error = str(e) or type(e).__name__
+        tracker.renumber(s, m.id, body.id)
+        return {"application": one_application(m, s, body.id), "sent": stamp, "snapshot_error": error}
+
+    @app.get("/api/applications/sent")
+    def sent_file(id: str, stamp: str, name: str, m: Me = Depends(me), s: Store = Depends(store)) -> FileResponse:
+        path = applications.sent_file(m.cfg, id, stamp, name)
+        if path is None:
+            raise HTTPException(404, f"no {name} sent for {id}")
+        row = s.get(id, m.id)
+        company = row["company"] if row else None
+        if name.endswith(".pdf"):
+            data = resume.load(path.with_name("resume.json")) if path.with_name("resume.json").exists() else {}
+            download = resume.pdf_name(data, company, "Resume" if name == "resume.pdf" else "Cover Letter")
+        else:
+            download = name
+        return FileResponse(path, headers={"Content-Disposition": f'attachment; filename="{download}"'})
 
     @app.post("/api/applications/event/delete")
     def delete_event(body: EventDeleteBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
