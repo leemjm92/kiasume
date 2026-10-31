@@ -1,4 +1,5 @@
-// Two screens, no router library: the triage list at / and a posting's application at /apply/<id>.
+// A few screens, no router library: the triage list at /, the tracker at /applications, a posting's
+// application at /apply/<id>, and /settings.
 import { useSyncExternalStore } from 'react'
 
 const listeners = new Set<() => void>()

@@ -10,6 +10,7 @@ import { EmptyHint, JobProgress, Pane } from '@/components/kit'
 import { Queue } from '@/components/Queue'
 import { ResumeEditor } from '@/components/ResumeEditor'
 import { StatusBar } from '@/components/StatusBar'
+import { TopNav } from '@/components/TopNav'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -112,7 +113,8 @@ export default function App({ me }: { me: Me }) {
   return (
     <div className="mx-auto flex min-h-full w-full min-w-0 max-w-7xl flex-col gap-4 px-4 pb-6 pt-4 sm:px-6">
       <header className="flex flex-wrap items-center gap-3">
-        <h1 className="font-display text-3xl leading-none sm:text-4xl">Jobs</h1>
+        <h1 className="sr-only">Jobs</h1>
+        <TopNav />
         <div className="ml-auto flex items-center gap-2">
           <BusyButton busy={fetchBusy} cli={s?.fetch.where === 'cli'} what="A fetch"
             onClick={() => fetchJob.start('/api/fetch', {}).catch(() => {})}>
