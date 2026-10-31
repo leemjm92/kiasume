@@ -32,11 +32,11 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import applications, onboard, resume, tailor, tracker, users
+from .. import applications, manual, onboard, resume, tailor, tracker, users
 from ..config import ROOT, load_config, resolve
 from ..linkedin_session import STATE_KEY, lock_path
 from ..locks import PidLock, classify_lock, fetch_lock, other_processes
-from ..pipeline import classify_pending, collect
+from ..pipeline import classify_one, classify_pending, collect
 from ..store import Store
 from . import jobs
 
@@ -143,6 +143,11 @@ class AppliedBody(BaseModel):
     resume: Literal["tailored", "master"] = "master"
     cover: Literal["drafted", "upload", "none"] = "none"
     cover_pdf_base64: str | None = None  # cover == "upload"
+
+
+class ManualBody(BaseModel):
+    url: str = ""
+    text: str = ""
 
 
 class LoginBody(BaseModel):
@@ -696,6 +701,39 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
             return {"done": rep.done, "failed": rep.failed}
 
         return jobs.start_job("rank", run, meta={"key": m.id, "limit": body.limit}).snapshot(include_items=False)
+
+    @app.post("/api/postings/manual")
+    def add_posting(body: ManualBody, m: Me = Depends(me)) -> dict[str, Any]:
+        """Add posting: a job that fetches the link (politely) and/or reads the pasted text with
+        Claude, stores the posting unless it is already there, then ranks it for you. Its items:
+        fetching, parsing, added {id, existing}, ranking, ranked {fit, score} (or rank_failed)."""
+        if not body.url.strip() and not body.text.strip():
+            raise HTTPException(400, "paste a link or the posting's text")
+        if (existing := jobs.running("add", m.id)) is not None:
+            return existing.snapshot(include_items=False)
+
+        def run(job: jobs.Job) -> Any:
+            job.emit({"type": "start", "done": 0, "total": 2})
+            st = Store(db_path)
+            try:
+                out = manual.add_posting(cfg, st, m.id, body.url, body.text, emit=job.emit)
+                job.emit({"type": "added", "done": 1, "total": 2, **out})
+                ranked = st.db.execute("SELECT 1 FROM rankings WHERE user_id = ? AND job_id = ?", (m.id, out["id"])).fetchone()
+                if not ranked and Path(m.cfg["classifier"]["profile"]).exists():
+                    job.emit({"type": "ranking", "id": out["id"]})
+                    try:
+                        result = classify_one(cfg, st, m.id, out["id"])
+                        job.emit({"type": "ranked", "done": 2, "total": 2, "id": out["id"], "fit": result["fit"],
+                                  "score": result["score"]})
+                    except Exception as e:  # the posting is saved either way; Rank picks it up later
+                        job.emit({"type": "rank_failed", "done": 2, "total": 2, "id": out["id"], "error": str(e)[:300]})
+                else:
+                    job.emit({"type": "ranked", "done": 2, "total": 2, "id": out["id"]})
+            finally:  # a ManualError ends the job; its message is shown in the Add posting box
+                st.close()
+            return out
+
+        return jobs.start_job("add", run, meta={"key": m.id}).snapshot(include_items=False)
 
     def key(m: Me, job_id: str) -> str:
         return f"{m.id}:{job_id}"

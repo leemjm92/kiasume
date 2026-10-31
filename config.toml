@@ -403,6 +403,13 @@ timeout_s = 900
 no_reply_days = 21
 after_closing_days = 28
 
+# Add posting (the UI's button above the list): a pasted link is fetched politely
+# (robots.txt and the rate limits above apply), then Claude reads the page and/or the
+# pasted text into a posting via `claude -p`. model defaults to the classifier's.
+[manual_posting]
+model = "claude-haiku-5-5"
+effort = "low"
+
 # ---------------------------------------------------------------------------
 # Profiles. The admin is the original single user: their search terms and title
 # filters are the ones above; everyone else sets theirs in the UI (Settings).

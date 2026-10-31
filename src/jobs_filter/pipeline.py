@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import Any
 
 from . import users
-from .classify import ClassifyError, build_posting_message, build_system_prompt, make_backend, prompt_hash
+from .classify import Backend, ClassifyError, build_posting_message, build_system_prompt, make_backend, prompt_hash
 from .config import build_client
 from .filters import Rules
 from .http import HostUnavailable
@@ -181,6 +181,8 @@ def refilter(cfg: dict[str, Any], store: Store) -> dict[str, dict[str, int]]:
             counts.setdefault(src, {"released": 0, "newly_filtered": 0})["released"] += 1
     store.delete(released)
     for row in store.rows_with_status("new"):
+        if row["source"] == "manual":
+            continue  # added by hand: someone wants it whatever the rules say
         src, rules = rules_for(row["source"])
         job = _row_to_job(row)
         if reason := (rules.reject_reason(job) or rules.detail_reject_reason(job)):
@@ -205,19 +207,37 @@ def classify_pending(cfg: dict[str, Any], store: Store, user: str, limit: int | 
                                  should_stop or (lambda: False), **backend_overrides)
 
 
-def _classify_pending(cfg: dict[str, Any], store: Store, user: str, limit: int | None, workers: int | None,
-                      emit: Emit, should_stop: Callable[[], bool], **backend_overrides: Any) -> ClassifyReport:
-    ccfg = cfg.get("classifier", {})
-    backend = make_backend(ccfg, **{k: v for k, v in backend_overrides.items() if v})
-    row_user = store.user(user)
-    if row_user is None:
+def _ranking_setup(cfg: dict[str, Any], store: Store, user: str, backend: Backend | None = None,
+                   **backend_overrides: Any) -> tuple[Backend, str, str]:
+    """The backend, this user's system prompt (profile + their marks) and its hash."""
+    backend = backend or make_backend(cfg.get("classifier", {}), **{k: v for k, v in backend_overrides.items() if v})
+    if store.user(user) is None:
         raise ValueError(f"no user {user!r}")
     profile_path = Path(users.for_user(cfg, user)["classifier"]["profile"])
     if not profile_path.exists():
         raise ValueError(f"{user} has no profile yet ({profile_path})")
     system = build_system_prompt(profile_path.read_text(), store.labelled_examples(user))
-    phash = prompt_hash(system, backend.model)
-    rows = store.pending(user, users.visible_to(cfg, row_user), limit)
+    return backend, system, prompt_hash(system, backend.model)
+
+
+def classify_one(cfg: dict[str, Any], store: Store, user: str, job_id: str, backend: Backend | None = None,
+                 **backend_overrides: Any) -> dict[str, Any]:
+    """Rank one posting for one user now (a posting they just added by hand), whatever their title
+    filters say. No lock: it never touches what a running ranking is working on."""
+    backend, system, phash = _ranking_setup(cfg, store, user, backend, **backend_overrides)
+    row = store.get(job_id, user)
+    if row is None:
+        raise ValueError(f"no posting {job_id!r}")
+    result = backend.classify(system, build_posting_message(row))
+    store.save_classification(job_id, backend.name, backend.model, result, phash, user)
+    return result
+
+
+def _classify_pending(cfg: dict[str, Any], store: Store, user: str, limit: int | None, workers: int | None,
+                      emit: Emit, should_stop: Callable[[], bool], **backend_overrides: Any) -> ClassifyReport:
+    ccfg = cfg.get("classifier", {})
+    backend, system, phash = _ranking_setup(cfg, store, user, **backend_overrides)
+    rows = store.pending(user, users.visible_to(cfg, store.user(user)), limit)
     rep = ClassifyReport()
     workers = workers or ccfg.get("workers", 4)
     log.info("classifying %d postings with %s/%s (%d workers)", len(rows), backend.name, backend.model, workers)

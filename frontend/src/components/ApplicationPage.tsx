@@ -71,9 +71,9 @@ export function ApplicationPage({ id }: { id: string }) {
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h1 className="text-lg font-medium leading-snug">{d.title}</h1>
           <p className="text-sm text-muted-foreground">
-            {[d.company, d.location].filter(Boolean).join(' · ')}{' · '}
-            <a href={d.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sure hover:underline">
-              Open posting<ExternalLinkIcon className="size-3.5" /></a>
+            {[d.company, d.location].filter(Boolean).join(' · ')}
+            {d.url && <>{' · '}<a href={d.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sure hover:underline">
+              Open posting<ExternalLinkIcon className="size-3.5" /></a></>}
           </p>
         </div>
         <Button variant={drafted ? 'outline' : 'default'} disabled={busy || !d.can_draft}

@@ -301,20 +301,19 @@ class Store:
         return {r[0].split("|")[0] for r in self.db.execute(
             "SELECT DISTINCT dedupe_key FROM jobs WHERE source IN ('careers_gov', 'workday')")}
 
-    def find_existing(self, job: Job) -> str | None:
+    def find_existing(self, job: Job, by_key: bool = True) -> sqlite3.Row | None:
         """For a posting added by hand: the stored posting it already is, if any - same id, same URL,
-        or same company + title (a duplicate row points at its original)."""
-        row = self.db.execute("SELECT id, status, duplicate_of FROM jobs WHERE id = ?", (job.id,)).fetchone()
+        or (by_key) same company + title as a kept posting. A duplicate row gives its original."""
+        row = self.db.execute("SELECT * FROM jobs WHERE id = ?", (job.id,)).fetchone()
         if row is None and job.url:
-            row = self.db.execute("SELECT id, status, duplicate_of FROM jobs WHERE url = ? ORDER BY first_seen LIMIT 1",
-                                  (job.url,)).fetchone()
-        if row is None:
+            row = self.db.execute("SELECT * FROM jobs WHERE url = ? ORDER BY first_seen LIMIT 1", (job.url,)).fetchone()
+        if row is None and by_key:
             row = self.db.execute(
-                "SELECT id, status, duplicate_of FROM jobs WHERE dedupe_key = ? AND status NOT IN ('filtered', "
-                "'pending_detail') ORDER BY first_seen LIMIT 1", (dedupe_key(job),)).fetchone()
-        if row is None:
-            return None
-        return row["duplicate_of"] if row["status"] == "duplicate" and row["duplicate_of"] else row["id"]
+                "SELECT * FROM jobs WHERE dedupe_key = ? AND status NOT IN ('filtered', 'pending_detail') "
+                "ORDER BY first_seen LIMIT 1", (dedupe_key(job),)).fetchone()
+        if row is not None and row["status"] == "duplicate" and row["duplicate_of"]:
+            row = self.db.execute("SELECT * FROM jobs WHERE id = ?", (row["duplicate_of"],)).fetchone() or row
+        return row
 
     # -- rankings -----------------------------------------------------------
 

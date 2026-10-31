@@ -3,6 +3,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DownloadCloudIcon, FileUserIcon, InboxIcon, LogOutIcon, MoonIcon, SettingsIcon, SparklesIcon, SunIcon, TriangleAlertIcon, UserRoundIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { AddPosting } from '@/components/AddPosting'
 import { AppliedDialog } from '@/components/AppliedDialog'
 import { Detail } from '@/components/Detail'
 import { FilterBar } from '@/components/FilterBar'
@@ -44,6 +45,7 @@ export default function App({ me }: { me: Me }) {
   const [sheetOpen, setSheetOpen] = useState(false)
   const [resumeOpen, setResumeOpen] = useState(false)
   const [applyFor, setApplyFor] = useState<string | null>(null)  // q: the Applied dialog for this posting
+  const [added, setAdded] = useState<string | null>(null)  // desktop: a posting just added by hand, in a side sheet
   const [last, setLast] = useState<Progress | null>(null)
   useEffect(() => localStorage.setItem(FILTER_KEY, JSON.stringify(filters)), [filters])
 
@@ -153,6 +155,7 @@ export default function App({ me }: { me: Me }) {
       {/* minmax(0, …) keeps truncated text from widening the column past a phone screen. */}
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
         <Pane title={<span className="tabular">{items.length} postings</span>} bodyClassName="p-0"
+          actions={<AddPosting onOpen={id => { if (isDesktop) setAdded(id); else { setSelected(id); setSheetOpen(true) } }} />}
           className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)]" >
           <div className="lg:max-h-[calc(100vh-6rem)] lg:overflow-auto">
             {list.error ? <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load postings" description={String(list.error)} />
@@ -184,6 +187,15 @@ export default function App({ me }: { me: Me }) {
           {resumeOpen && <ResumeEditor className={isDesktop ? 'flex-1' : undefined} />}
         </SheetContent>
       </Sheet>
+
+      {isDesktop && (
+        <Sheet open={!!added} onOpenChange={o => { if (!o) setAdded(null) }}>
+          <SheetContent side="right" className="overflow-auto p-5 pt-10 data-[side=right]:w-[min(760px,96vw)] data-[side=right]:sm:max-w-none">
+            <SheetHeader className="sr-only"><SheetTitle>Added posting</SheetTitle></SheetHeader>
+            {added && <Detail key={added} id={added} onMarked={() => {}} sticky={false} />}
+          </SheetContent>
+        </Sheet>
+      )}
 
       {applyFor && <AppliedDialog id={applyFor} open onOpenChange={o => { if (!o) setApplyFor(null) }}
         onDone={() => { if (applyFor === active) afterMark(true) }} />}
