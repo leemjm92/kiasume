@@ -78,10 +78,20 @@ it with `launchctl kickstart -k gui/$(id -u)/com.jobsfilter.ui` (a frontend rebu
 restart). `schedule status` shows both jobs; `schedule uninstall --only ui` removes it. To run it
 by hand instead (stop the agent first, it holds the port): `uv run jobs-filter ui`.
 
-- Desktop keys: `k` down, `j` up; `q` applied, `w` interested, `e` considering, `r` not interested,
-  `t` irrelevant (best to worst); `n` note, `o` open the posting. Marking moves on to the next posting.
+- Desktop keys: `k` down, `j` up; `q` applied (opens the [Applied dialog](#after-you-applied)),
+  `w` interested, `e` considering, `r` not interested, `t` irrelevant (best to worst); `n` note,
+  `o` open the posting. Marking moves on to the next posting.
 - Phone: tap a posting for a bottom sheet with large mark buttons, or swipe a row right
   (interested) / left (not interested).
+- **Add posting** (above the list) takes a job you found elsewhere: paste the link, the posting's
+  text, or both. The link is fetched once through the same polite client as the sources (robots.txt
+  and rate limits apply, so a LinkedIn job page, which its robots.txt disallows, or any page behind a
+  login asks for the text instead); the page's schema.org JobPosting is used when it has one. Claude
+  (`[manual_posting]`, default Haiku at low effort) reads it into title, company, location,
+  description, posted / closing date and salary, treating it as untrusted data. It is saved as source
+  "Added by hand" and ranked for you straight away. If the app already has the posting (same link, or
+  same company and title from any source) nothing is added and that one opens. A posting you add is
+  ranked only for you.
 - Fetch and Rank run on the server, so they keep going if the phone sleeps. They refuse to
   start while the same work is already running from the command line (pid locks in `data/`).
 - Frontend dev: `cd frontend && npm run dev` proxies `/api` to a running `jobs-filter ui`.
@@ -169,6 +179,43 @@ Nothing is deleted: both go to `data/users/<you>/applications-discarded/<id>.<ti
 
 Drafting only ever starts from the Draft button. Marking a posting, fetching and ranking never
 draft anything, and there is no command-line or chat path that does.
+
+### After you applied
+
+**Applied** (in the posting, on its application page, or `q`) opens a dialog, drafted or not: the
+date you applied (default today), a note, the resume you sent (this posting's copy if it has one, or
+your master) and the cover letter (the drafted `cover-letter.md`, a PDF you upload, or none). It
+records the application, marks the posting applied and keeps what you sent in
+`applications/<id>/sent/<time>/`: `resume.pdf` (A4, printed like the PDF export, plus the
+`resume.json` it came from) and `cover-letter.pdf` (the drafted letter set in the resume's font, or
+your upload as is). The posting and its application page link to these files. Applying again
+changes the date and note and keeps another snapshot; Discard draft never moves `sent/`. Marking a
+posting applied any other way (the command line) records today as the date, without files. Un-marking
+asks first and keeps the timeline.
+
+The **Applications** tab (next to Jobs, `/applications`) is the tracker, laid out for updating from
+your phone as the emails come in:
+
+- **Pipeline**: your applications grouped by stage - offer, interview, assessment, acknowledged,
+  applied, no reply, then the finished ones (accepted, declined, rejected, withdrawn) folded away.
+  Each row shows how long since anything happened; tap it for the timeline and the likely next steps
+  (acknowledged, assessment, next interview, offer, rejected, withdrawn; accepted / declined after an
+  offer), each a date (default today) and an optional note. Interviews are numbered, a rejection
+  records the stage it came at, and any event can be edited or deleted.
+- **No reply** isn't something you log: an application still at applied or acknowledged moves there
+  once `no_reply_days` (21) have passed since its last event and, if the posting has a closing date
+  (Careers@Gov and MyCareersFuture postings do, and ones you add when they state it),
+  `after_closing_days` (28) since it closed, whichever is later. Logging anything clears it. An
+  application waiting on the employer that long (interviews included) gets an amber edge: worth a
+  follow-up. Both numbers are under `[tracker]` in `config.toml`.
+- **Analytics**: the funnel (applied → any response → assessment or interview → offer → accepted),
+  applications per week, then response and interview rates by the classifier's score band (75-100,
+  50-74, 25-49, 0-24), by source and by role type, and the median days to a first reply for
+  government (Careers@Gov, the public service Workday site, or an employer seen there) vs. private
+  employers.
+
+The first start with the tracker gives every posting already marked applied an "applied" event
+dated from its mark (once).
 
 ## Resume
 
