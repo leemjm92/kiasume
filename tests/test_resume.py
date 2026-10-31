@@ -224,6 +224,77 @@ def test_revise_starts_a_new_session_when_the_old_one_is_gone(env):  # noqa: F81
     assert applications.load_session(cfg, "mcf:0")["session_id"] == calls[-1]["session_id"]
 
 
+def test_discard_resume_only_keeps_the_letter_and_starts_a_new_session(env):  # noqa: F811
+    cfg, client = env
+    store, calls, fake = _drafted(cfg)
+    first = client.get("/api/application/review", params={"id": "mcf:0"}).json()["changes"][0]["id"]
+    client.post("/api/application/change", json={"id": "mcf:0", "change_id": first, "action": "accept"})
+    client.post("/api/application/comment", json={"id": "mcf:0", "text": "keep me"})
+    client.post("/api/application/save", json={"id": "mcf:0", "name": "cover-letter.md", "text": "my letter"})
+    applications.save_extra(cfg, "mcf:0", "context")
+    out = applications.app_dir(cfg, "mcf:0")
+    assert (out / "resume-history").is_dir()  # the accept saved over the copy
+
+    r = client.post("/api/application/discard", json={"id": "mcf:0", "mode": "resume"}).json()
+    assert {"resume.json", "resume-history", "changes.json", "session.json"} <= set(r["moved"])
+    backup = Path(cfg["user"]["dir"]) / r["backup"]
+    assert backup.parent == applications.discarded_dir(cfg) and (backup / "resume.json").exists()
+    assert not any((out / n).exists() for n in ("resume.json", "resume-history", "changes.json", "session.json"))
+    assert (out / "cover-letter.md").read_text() == "my letter" and applications.load_extra(cfg, "mcf:0") == "context"
+
+    rv = client.get("/api/application/review", params={"id": "mcf:0"}).json()
+    assert (rv["tailored"], rv["session"], rv["changes"], rv["turns"]) == (False, False, [], [])
+    assert [c["text"] for c in rv["comments"]] == ["keep me"]
+    assert client.get("/api/posting", params={"id": "mcf:0"}).json()["application"]  # still drafted
+    # The next revision can't resume the old session; it starts over from the master resume.
+    applications.revise_application(cfg, store, "mcf:0", "Shorter", call=fake)
+    assert not calls[-1].get("resume") and calls[-1]["session_id"] != calls[0]["session_id"]
+    assert "agent tools" not in calls[-1]["system"] and "Built a deploy pipeline serving 40 teams" in calls[-1]["system"]
+
+
+def test_discard_all_undrafts_the_posting(env):  # noqa: F811
+    cfg, client = env
+    store, calls, fake = _drafted(cfg)
+    first = client.get("/api/application/review", params={"id": "mcf:0"}).json()["changes"][0]["id"]
+    client.post("/api/application/change", json={"id": "mcf:0", "change_id": first, "action": "accept"})
+
+    r = client.post("/api/application/discard", json={"id": "mcf:0", "mode": "all"}).json()
+    backup = Path(cfg["user"]["dir"]) / r["backup"]
+    assert {"resume.json", "session.json", "cover-letter.md", "draft.json"} <= set(r["moved"])
+    assert (backup / "cover-letter.md").exists() and not applications.app_dir(cfg, "mcf:0").exists()
+    d = client.get("/api/posting", params={"id": "mcf:0"}).json()
+    assert (d["application"], d["tailored_resume"], d["pending_changes"]) == ([], False, 0)
+
+    applications.draft_application(cfg, store, "mcf:0", call=fake)  # a fresh draft: new session, master resume
+    assert calls[-1]["session_id"] != calls[0]["session_id"] and not calls[-1].get("resume")
+    assert "agent tools" not in calls[-1]["system"]
+    # A second discard the same second doesn't overwrite the first backup.
+    again = client.post("/api/application/discard", json={"id": "mcf:0", "mode": "all"}).json()
+    assert again["backup"] != r["backup"] and backup.exists()
+
+
+def test_discard_nothing_bad_mode_and_running_draft(env):  # noqa: F811
+    from jobs_filter.web import jobs as web_jobs
+
+    cfg, client = env
+    for mode in ("all", "resume"):
+        r = client.post("/api/application/discard", json={"id": "mcf:0", "mode": mode})
+        assert r.status_code == 404 and "nothing to discard" in r.json()["detail"]
+    applications.save_extra(cfg, "mcf:0", "context")  # a folder, but no resume work in it
+    assert client.post("/api/application/discard", json={"id": "mcf:0", "mode": "resume"}).status_code == 404
+    assert client.post("/api/application/discard", json={"id": "mcf:0", "mode": "both"}).status_code == 422
+    assert client.post("/api/application/discard", json={"id": "nope", "mode": "all"}).status_code == 404
+    assert not applications.discarded_dir(cfg).exists()
+
+    job = web_jobs.Job("draft", lambda j: None, meta={"key": "admin:mcf:0"})  # registered, never started
+    web_jobs._JOBS[job.id] = job
+    try:
+        assert client.post("/api/application/discard", json={"id": "mcf:0", "mode": "all"}).status_code == 409
+    finally:
+        del web_jobs._JOBS[job.id]
+    assert applications.app_dir(cfg, "mcf:0").exists()
+
+
 @pytest.mark.skipif(not resume.CHROME.exists(), reason="needs Google Chrome")
 def test_real_pdf_with_chrome():
     import pymupdf

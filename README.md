@@ -160,6 +160,12 @@ The model only sees your resume, `profile.md`, that additional information and t
 told never to invent experience. Still, review everything before sending. Redrafting starts a new
 session and keeps the previous files as `.bak` copies.
 
+**Discard draft** (next to Redraft) starts over. **Reset resume only** moves the posting's resume copy,
+its pending changes and the Claude session aside, so the next draft or revision starts a new session
+from your master resume; the cover letter, notes, comments and additional information stay.
+**Discard whole draft** moves the posting's whole folder, and the posting shows as not drafted.
+Nothing is deleted: both go to `data/users/<you>/applications-discarded/<id>.<time>/`.
+
 Drafting only ever starts from the Draft button. Marking a posting, fetching and ranking never
 draft anything, and there is no command-line or chat path that does.
 

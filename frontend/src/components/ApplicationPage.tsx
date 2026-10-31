@@ -1,11 +1,12 @@
 // One posting's application (/apply/<id>): draft, then review the proposed resume changes on the
 // rendered resume itself (red = removed, green = added), accept or reject them one by one or all
 // at once, comment on any line and send comments back to the Claude session that wrote the draft.
-// The manual editor sits beside the review, open by default.
+// The manual editor sits beside the review, open by default. Discard draft moves the work to a backup
+// folder: either just the resume copy (with its changes and the Claude session) or everything.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowLeftIcon, CheckIcon, ChevronDownIcon, DownloadIcon, ExternalLinkIcon, MessageSquarePlusIcon, RefreshCwIcon,
-  SendIcon, Trash2Icon, TriangleAlertIcon, XIcon,
+  ArchiveIcon, ArrowLeftIcon, CheckIcon, ChevronDownIcon, DownloadIcon, ExternalLinkIcon, MessageSquarePlusIcon,
+  RefreshCwIcon, SendIcon, Trash2Icon, TriangleAlertIcon, XIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ExtraInfo, FileEditor } from '@/components/ApplicationPanel'
@@ -14,6 +15,9 @@ import { ResumeEditor } from '@/components/ResumeEditor'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
+} from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
@@ -77,6 +81,7 @@ export function ApplicationPage({ id }: { id: string }) {
           }}>
           {drafted ? <><RefreshCwIcon />Redraft</> : 'Draft resume changes + cover letter'}
         </Button>
+        {(drafted || r.tailored || r.session) && <DiscardDraft id={id} r={r} busy={busy} onDone={refresh} />}
       </header>
       <JobProgress job={draft} label="Drafting with Opus (1-3 min)" />
 
@@ -105,6 +110,53 @@ export function ApplicationPage({ id }: { id: string }) {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return <div className="mx-auto flex min-h-full w-full min-w-0 max-w-[1600px] flex-col gap-4 px-4 pb-10 pt-4 sm:px-6">{children}</div>
+}
+
+type Mode = 'resume' | 'all'
+
+function DiscardDraft({ id, r, busy, onDone }: { id: string; r: Review; busy: boolean; onDone: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [working, setWorking] = useState<Mode | null>(null)
+  const hasResume = r.tailored || r.session || r.changes.length > 0
+  async function discard(mode: Mode) {
+    setWorking(mode)
+    try {
+      const res = await api<{ backup: string }>('/api/application/discard', { id, mode })
+      toast(`${mode === 'all' ? 'Draft discarded' : 'Resume reset to your master'}; moved to ${res.backup}`, 'success')
+      setOpen(false)
+      onDone()
+    } catch { /* api() already toasted */ } finally { setWorking(null) }
+  }
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="ghost" disabled={busy} title="Start over from your master resume"><ArchiveIcon />Discard draft</Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Discard draft?</DialogTitle>
+          <DialogDescription>
+            Nothing is deleted: files move to <code>applications-discarded/</code> in your data folder, so you can get them back.
+          </DialogDescription>
+        </DialogHeader>
+        <ul className="flex list-disc flex-col gap-1.5 pl-4 text-xs text-muted-foreground">
+          <li><span className="font-medium text-foreground">Reset resume only</span>: this posting’s resume copy, its
+            pending changes and the Claude conversation go; the next draft or revision starts a new session from your
+            master resume. Cover letter, notes, comments and additional information stay.</li>
+          <li><span className="font-medium text-foreground">Discard whole draft</span>: everything for this posting,
+            additional information included; the posting shows as not drafted.</li>
+        </ul>
+        <DialogFooter>
+          <Button variant="outline" disabled={!hasResume || !!working} onClick={() => void discard('resume')}>
+            {working === 'resume' ? 'Resetting…' : 'Reset resume only'}
+          </Button>
+          <Button variant="destructive" disabled={!!working} onClick={() => void discard('all')}>
+            {working === 'all' ? 'Discarding…' : 'Discard whole draft'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
 }
 
 function AdditionalInfo({ d }: { d: PostingDetail }) {

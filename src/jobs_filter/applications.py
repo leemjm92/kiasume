@@ -12,6 +12,10 @@ user's own, from users.for_user):
     comments.json      your comments not yet sent to Claude
     session.json       the Claude session id, its system prompt and the conversation so far
     cover-letter.md, notes.md, resume-edits.md, draft.json, additional-info.md
+    resume-history/    earlier versions of resume.json
+
+Discard (the page's Discard draft button) moves the folder, or just its resume copy, changes and
+session, to data/users/<user>/applications-discarded/; nothing is deleted.
 
 Guardrails:
 - the model only sees your resume, profile.md, the posting and the additional information you
@@ -442,3 +446,47 @@ def revise_application(cfg: dict[str, Any], store: Store, job_id: str, instructi
                          "cover_letter": bool(letter), "unbacked": warnings}]
     _write(out / SESSION, session)
     return {"reply": result["reply"], "changes": len(new), "cover_letter": bool(letter)}
+
+
+# -- discard ---------------------------------------------------------------------------------------------
+
+DISCARD_MODES = ("all", "resume")
+# "resume" mode: the posting's resume copy, its history and the changes proposed against it. The
+# session goes too: its system prompt embeds the old copy and its turns discuss changes that are gone.
+_RESUME_PARTS = (TAILORED, f"{Path(TAILORED).stem}-history", "changes*.json", "session*.json")
+
+
+def discarded_dir(cfg: dict[str, Any]) -> Path:
+    return _user(cfg)[1] / "applications-discarded"
+
+
+def discard_application(cfg: dict[str, Any], job_id: str, mode: str) -> dict[str, Any]:
+    """Move a posting's draft out of the way, never delete it. "all" moves the whole folder (the
+    posting is then undrafted, and the next draft starts a new session from your master resume);
+    "resume" moves only the resume copy, its changes and the session, keeping the cover letter,
+    notes, comments and additional information. Backups land in applications-discarded/."""
+    if mode not in DISCARD_MODES:
+        raise ValueError(f"mode must be one of {DISCARD_MODES}")
+    src = app_dir(cfg, job_id)
+    parts: list[Path]
+    if not src.is_dir():
+        parts = []
+    elif mode == "all":
+        parts = [src]
+    else:
+        parts = sorted({p for pat in _RESUME_PARTS for p in src.glob(pat)})
+    if not parts:
+        raise FileNotFoundError(f"nothing to discard for {job_id}")
+    stamp = f"{src.name}.{datetime.now():%Y%m%d-%H%M%S}" + (".resume" if mode == "resume" else "")
+    dest, n = discarded_dir(cfg) / stamp, 1
+    while dest.exists():
+        dest, n = discarded_dir(cfg) / f"{stamp}-{n}", n + 1
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if mode == "all":
+        src.rename(dest)  # one rename: the posting is never half-discarded
+    else:
+        dest.mkdir()
+        for p in parts:
+            p.rename(dest / p.name)
+    return {"mode": mode, "moved": sorted(p.name for p in dest.iterdir()),
+            "backup": str(dest.relative_to(_user(cfg)[1]))}

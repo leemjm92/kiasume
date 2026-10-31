@@ -97,6 +97,11 @@ class ReviseBody(BaseModel):
     instruction: str = ""
 
 
+class DiscardBody(BaseModel):
+    id: str
+    mode: Literal["all", "resume"]
+
+
 class TailorBody(BaseModel):
     id: str
     force: bool = False
@@ -682,6 +687,19 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
             raise HTTPException(404, f"no posting {body.id}")
         applications.save_extra(m.cfg, body.id, body.text)
         return {"saved": True}
+
+    @app.post("/api/application/discard")
+    def discard(body: DiscardBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
+        # Drafts and revisions only run as jobs in this server, so a running one is the thing to refuse.
+        for kind in ("draft", "revise"):
+            if jobs.running(kind, key(m, body.id)) is not None:
+                raise HTTPException(409, f"a {kind} is still running for this posting; wait for it to finish")
+        if s.get(body.id, m.id) is None:
+            raise HTTPException(404, f"no posting {body.id}")
+        try:
+            return applications.discard_application(m.cfg, body.id, body.mode)
+        except FileNotFoundError as e:
+            raise HTTPException(404, str(e)) from e
 
     @app.get("/api/application/download")
     def download(id: str, name: str, m: Me = Depends(me)) -> Response:
