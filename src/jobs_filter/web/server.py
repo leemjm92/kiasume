@@ -13,6 +13,7 @@ are shared; ranks, marks, resumes and applications belong to the logged-in user.
 from __future__ import annotations
 
 import base64
+import datetime
 import json
 import os
 import re
@@ -31,7 +32,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import applications, onboard, resume, tailor, users
+from .. import applications, onboard, resume, tailor, tracker, users
 from ..config import ROOT, load_config, resolve
 from ..linkedin_session import STATE_KEY, lock_path
 from ..locks import PidLock, classify_lock, fetch_lock, other_processes
@@ -111,6 +112,28 @@ class FileBody(BaseModel):
     id: str
     name: str
     text: str
+
+
+Stage = Literal["applied", "acknowledged", "assessment", "interview", "offer", "accepted", "declined", "rejected",
+                "withdrawn"]
+
+
+class EventBody(BaseModel):
+    id: str
+    stage: Stage
+    on_date: datetime.date | None = None  # default today
+    note: str | None = None
+
+
+class EventEditBody(BaseModel):
+    event_id: int
+    stage: Stage | None = None
+    on_date: datetime.date | None = None
+    note: str | None = None
+
+
+class EventDeleteBody(BaseModel):
+    event_id: int
 
 
 class LoginBody(BaseModel):
@@ -478,6 +501,64 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
     @app.get("/api/facets")
     def facets(m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
         return s.facets(m.id)
+
+    # -- the tracker: your applications' timelines (tracker.py) --------------------------------------
+
+    def one_application(m: Me, s: Store, job_id: str) -> dict[str, Any] | None:
+        return next((a for a in tracker.applications(cfg, s, m.id) if a["id"] == job_id), None)
+
+    @app.get("/api/applications")
+    def list_applications(m: Me = Depends(me), s: Store = Depends(store)) -> list[dict[str, Any]]:
+        return tracker.applications(cfg, s, m.id)
+
+    @app.get("/api/applications/stats")
+    def application_stats(m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
+        return tracker.analytics(cfg, s, m.id)
+
+    @app.post("/api/applications/event")
+    def add_event(body: EventBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
+        if not s.exists(body.id):
+            raise HTTPException(404, f"no posting {body.id}")
+        has_applied = any(e["stage"] == "applied" for e in s.events(m.id, body.id))
+        if body.stage == "applied" and has_applied:
+            raise HTTPException(409, "this application already has its applied date; edit that one")
+        if body.stage != "applied" and not has_applied:
+            raise HTTPException(409, "log the application first (Applied)")
+        on = (body.on_date or tracker.today()).isoformat()
+        event_id = s.add_event(m.id, body.id, body.stage, on, (body.note or "").strip() or None)
+        tracker.renumber(s, m.id, body.id)
+        return {"event_id": event_id, "application": one_application(m, s, body.id)}
+
+    @app.post("/api/applications/event/edit")
+    def edit_event(body: EventEditBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
+        e = s.event(m.id, body.event_id)
+        if e is None:
+            raise HTTPException(404, "no such event (refresh the page)")
+        if body.stage and body.stage != e["stage"] and "applied" in (body.stage, e["stage"]):
+            raise HTTPException(400, "the applied event stays applied; change its date instead")
+        fields: dict[str, Any] = {}
+        if body.stage:
+            fields["stage"] = body.stage
+        if body.on_date:
+            fields["on_date"] = body.on_date.isoformat()
+        if body.note is not None:
+            fields["note"] = body.note.strip() or None
+        s.update_event(m.id, body.event_id, **fields)
+        tracker.renumber(s, m.id, e["job_id"])
+        return {"application": one_application(m, s, e["job_id"])}
+
+    @app.post("/api/applications/event/delete")
+    def delete_event(body: EventDeleteBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
+        """Mistakes happen. Deleting the applied event takes the posting off the tracker (its mark
+        and anything snapshotted stay)."""
+        e = s.event(m.id, body.event_id)
+        if e is None:
+            raise HTTPException(404, "no such event (refresh the page)")
+        if e["stage"] == "applied" and len(s.events(m.id, e["job_id"])) > 1:
+            raise HTTPException(409, "delete the later events first")
+        s.delete_event(m.id, body.event_id)
+        tracker.renumber(s, m.id, e["job_id"])
+        return {"application": one_application(m, s, e["job_id"])}
 
     # -- status -----------------------------------------------------------------
 

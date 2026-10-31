@@ -44,6 +44,7 @@ def parse_result(r: dict[str, Any]) -> Job:
             "skills": [s.get("skill") for s in r.get("skills") or []][:25],
             "flexible_work": [f.get("flexibleWorkArrangement") for f in r.get("flexibleWorkArrangements") or []],
             "applications": meta.get("totalNumberJobApplication"),
+            "closes": (meta.get("expiryDate") or "")[:10] or None,  # the tracker's no-reply rule uses it
         },
     )
 

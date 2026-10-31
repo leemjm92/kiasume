@@ -103,9 +103,24 @@ CREATE TABLE IF NOT EXISTS invites (
     expires     TEXT NOT NULL,
     used_by     TEXT
 );
+-- Your application's timeline after you applied (see tracker.py): one row per step, per user.
+-- meta: {"round": n} on interviews, {"at_stage": ...} on rejected / withdrawn / declined,
+-- {"sent": "<stamp>"} on applied when a snapshot of what was sent exists.
+CREATE TABLE IF NOT EXISTS application_events (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     TEXT NOT NULL,
+    job_id      TEXT NOT NULL,
+    stage       TEXT NOT NULL,
+    on_date     TEXT NOT NULL,               -- ISO date (YYYY-MM-DD)
+    note        TEXT,
+    meta        TEXT NOT NULL DEFAULT '{}',
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS application_events_job ON application_events(user_id, job_id);
 """
 
 READY = ("new", "classified")  # detail fetched and kept: rankable by any user
+_BACKFILL_KEY = "migration:applied_events_backfill"
 
 
 def now_iso() -> str:
@@ -121,6 +136,7 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self._add_column("jobs", "user_label_at", "TEXT")
+        self._backfill_applied_events()
 
     def _add_column(self, table: str, column: str, decl: str) -> None:
         """Additive migrations: older databases simply gain the column."""
@@ -128,6 +144,19 @@ class Store:
         if column not in cols:
             self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
             self.db.commit()
+
+    def _backfill_applied_events(self) -> None:
+        """Once: every posting marked applied before the tracker existed gets its "applied" event,
+        dated from the mark. A flag in kv_state keeps it from running again (an event you delete
+        later must not come back)."""
+        if self.get_state(_BACKFILL_KEY):
+            return
+        self.db.execute(
+            "INSERT INTO application_events (user_id, job_id, stage, on_date, note, meta, created_at) "
+            "SELECT m.user_id, m.job_id, 'applied', date(m.at, 'localtime'), NULL, '{}', ? FROM marks m "
+            "WHERE m.label = 'applied' AND NOT EXISTS (SELECT 1 FROM application_events e "
+            "WHERE e.user_id = m.user_id AND e.job_id = m.job_id)", (datetime.now(UTC).isoformat(),))
+        self.set_state(_BACKFILL_KEY, now_iso())  # commits both
 
     def close(self) -> None:
         self.db.close()
@@ -188,7 +217,10 @@ class Store:
         rows = self.db.execute(
             "SELECT * FROM (SELECT j.*, ROW_NUMBER() OVER (PARTITION BY source ORDER BY first_seen, id) AS rn "
             "FROM jobs j WHERE status IN ('new', 'classified') AND NOT EXISTS "
-            "(SELECT 1 FROM rankings r WHERE r.job_id = j.id AND r.user_id = ?)) ORDER BY rn, source", (user,))
+            "(SELECT 1 FROM rankings r WHERE r.job_id = j.id AND r.user_id = ?) "
+            # A posting added by hand is ranked for whoever added it, not everyone.
+            "AND (j.source != 'manual' OR json_extract(j.meta, '$.added_by') = ?)) ORDER BY rn, source",
+            (user, user))
         out = [r for r in rows if visible(r)]
         return out[:limit] if limit else out
 
@@ -198,6 +230,10 @@ class Store:
         if label:
             self.db.execute("INSERT OR REPLACE INTO marks (user_id, job_id, label, note, at) VALUES (?,?,?,?,?)",
                             (user, job_id, label, note, now_iso()))
+            if label == "applied" and not self.events(user, job_id):
+                # Marked applied some other way than the Applied dialog (command line, keyboard):
+                # the tracker still gets the fact, dated today. Un-marking never deletes events.
+                self.add_event(user, job_id, "applied", datetime.now().date().isoformat(), None, commit=False)
         else:
             self.db.execute("DELETE FROM marks WHERE user_id = ? AND job_id = ?", (user, job_id))
         self.db.commit()
@@ -207,6 +243,78 @@ class Store:
         return list(self.db.execute(
             "SELECT j.title, j.company, m.label AS user_label, m.note AS user_note FROM marks m "
             "JOIN jobs j ON j.id = m.job_id WHERE m.user_id = ? ORDER BY m.at DESC LIMIT ?", (user, limit)))
+
+    # -- application events (tracker.py derives stages and analytics from them) ---------------
+
+    def events(self, user: str, job_id: str | None = None) -> list[sqlite3.Row]:
+        """A user's events, per posting in timeline order (date, then when they were logged)."""
+        sql, args = "SELECT * FROM application_events WHERE user_id = ?", [user]
+        if job_id is not None:
+            sql += " AND job_id = ?"
+            args.append(job_id)
+        return list(self.db.execute(sql + " ORDER BY job_id, on_date, created_at, id", args))
+
+    def event(self, user: str, event_id: int) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM application_events WHERE id = ? AND user_id = ?",
+                               (event_id, user)).fetchone()
+
+    def add_event(self, user: str, job_id: str, stage: str, on_date: str, note: str | None,
+                  meta: dict[str, Any] | None = None, commit: bool = True) -> int:
+        cur = self.db.execute(
+            "INSERT INTO application_events (user_id, job_id, stage, on_date, note, meta, created_at) "
+            "VALUES (?,?,?,?,?,?,?)",
+            # Microseconds: events logged the same day keep the order they were logged in.
+            (user, job_id, stage, on_date, note, json.dumps(meta or {}, ensure_ascii=False),
+             datetime.now(UTC).isoformat()))
+        if commit:
+            self.db.commit()
+        return int(cur.lastrowid or 0)
+
+    def update_event(self, user: str, event_id: int, **fields: Any) -> bool:
+        """Change stage / on_date / note / meta of one of this user's events."""
+        fields = {k: v for k, v in fields.items() if k in ("stage", "on_date", "note", "meta")}
+        if "meta" in fields:
+            fields["meta"] = json.dumps(fields["meta"], ensure_ascii=False)
+        if not fields:
+            return self.event(user, event_id) is not None
+        n = self.db.execute(f"UPDATE application_events SET {', '.join(f'{k} = ?' for k in fields)} "
+                            "WHERE id = ? AND user_id = ?", (*fields.values(), event_id, user)).rowcount
+        self.db.commit()
+        return n > 0
+
+    def delete_event(self, user: str, event_id: int) -> bool:
+        n = self.db.execute("DELETE FROM application_events WHERE id = ? AND user_id = ?", (event_id, user)).rowcount
+        self.db.commit()
+        return n > 0
+
+    def application_rows(self, user: str) -> list[sqlite3.Row]:
+        """Every posting this user has events for, with their ranking and mark."""
+        return list(self.db.execute(
+            "SELECT j.id, j.source, j.url, j.title, j.company, j.location, j.meta, j.dedupe_key, c.score, c.fit, "
+            "c.payload, m.label AS user_label FROM jobs j "
+            "LEFT JOIN rankings c ON c.job_id = j.id AND c.user_id = :u "
+            "LEFT JOIN marks m ON m.job_id = j.id AND m.user_id = :u "
+            "WHERE j.id IN (SELECT job_id FROM application_events WHERE user_id = :u)", {"u": user}))
+
+    def agency_companies(self) -> set[str]:
+        """Normalised names (dedupe_key's company half) of every employer on the public-service sources."""
+        return {r[0].split("|")[0] for r in self.db.execute(
+            "SELECT DISTINCT dedupe_key FROM jobs WHERE source IN ('careers_gov', 'workday')")}
+
+    def find_existing(self, job: Job) -> str | None:
+        """For a posting added by hand: the stored posting it already is, if any - same id, same URL,
+        or same company + title (a duplicate row points at its original)."""
+        row = self.db.execute("SELECT id, status, duplicate_of FROM jobs WHERE id = ?", (job.id,)).fetchone()
+        if row is None and job.url:
+            row = self.db.execute("SELECT id, status, duplicate_of FROM jobs WHERE url = ? ORDER BY first_seen LIMIT 1",
+                                  (job.url,)).fetchone()
+        if row is None:
+            row = self.db.execute(
+                "SELECT id, status, duplicate_of FROM jobs WHERE dedupe_key = ? AND status NOT IN ('filtered', "
+                "'pending_detail') ORDER BY first_seen LIMIT 1", (dedupe_key(job),)).fetchone()
+        if row is None:
+            return None
+        return row["duplicate_of"] if row["status"] == "duplicate" and row["duplicate_of"] else row["id"]
 
     # -- rankings -----------------------------------------------------------
 
@@ -285,6 +393,12 @@ class Store:
             "INSERT OR IGNORE INTO rankings (user_id, job_id, backend, model, fit, score, payload, profile_hash, "
             "classified_at) SELECT ?, job_id, backend, model, fit, score, payload, profile_hash, classified_at "
             "FROM classifications", (user_id,)).rowcount
+        # The tracker's backfill ran before there were marks; applied postings get their event here.
+        self.db.execute(
+            "INSERT INTO application_events (user_id, job_id, stage, on_date, note, meta, created_at) "
+            "SELECT ?, id, 'applied', date(COALESCE(user_label_at, last_seen), 'localtime'), NULL, '{}', ? FROM jobs "
+            "WHERE user_label = 'applied' AND id NOT IN (SELECT job_id FROM application_events WHERE user_id = ?)",
+            (user_id, datetime.now(UTC).isoformat(), user_id))
         self.db.commit()
         return marks, ranks
 

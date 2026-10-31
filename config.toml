@@ -395,6 +395,15 @@ effort = "high"
 timeout_s = 900
 
 # ---------------------------------------------------------------------------
+# Applications tab: after you applied. An application still at applied /
+# acknowledged shows as "no reply" once no_reply_days have passed since its last
+# event and, when the posting has a closing date, after_closing_days since it closed.
+# ---------------------------------------------------------------------------
+[tracker]
+no_reply_days = 21
+after_closing_days = 28
+
+# ---------------------------------------------------------------------------
 # Profiles. The admin is the original single user: their search terms and title
 # filters are the ones above; everyone else sets theirs in the UI (Settings).
 # Each user's resume, profile and applications live in data/users/<id>/.
