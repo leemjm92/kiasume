@@ -351,6 +351,8 @@ def _item(kind: str, it: dict[str, Any], level_style: str, marks: Marks | None =
     head = []
     if name[1] or right[1]:
         left = _link(url, name[1]) if url and not marked_name else h(name)
+        if not url and not marked_name and (m := re.fullmatch(r"(.+?)\s+(\([^()]*\s[^()]*\))", name[1])):
+            left = f'{_e(m[1])} <span class="note">{_e(m[2])}</span>'  # "Name (a note)" unbolds the note; "(MIT)" stays
         head.append(row(icon + left, h(right), "row title" if bold else "row"))
     if sub[1] or sub_right[1]:
         head.append(row(h(sub), h(sub_right)))
@@ -476,7 +478,7 @@ h2{{color:var(--primary);font-weight:600;font-size:{body_t.get('fontSize', 10) *
 .item{{break-inside:avoid}}
 .row{{display:flex;justify-content:space-between;gap:12pt}}
 .row .right{{text-align:right;white-space:nowrap}}
-.row.title>span:first-child{{font-weight:500}}
+.row.title>span:first-child{{font-weight:500}} .row.title .note{{font-weight:400}}
 .desc p{{margin:0}} .desc ul,.desc ol{{margin:{gap_y / 2}pt 0;padding-left:13pt}}
 .desc li{{margin:0 0 {gap_y / 3}pt;padding-left:2pt}} .desc li p{{margin:0}}
 .desc>p+p{{margin-top:{gap_y / 2}pt}} .row+.desc,.keywords+.desc{{margin-top:{gap_y / 3}pt}}
