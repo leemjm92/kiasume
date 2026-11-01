@@ -59,7 +59,8 @@ function ProfileSection({ text }: { text: string }) {
   }
   return (
     <Section title="Your profile" hint="What the ranking reads for every posting: background, what you want, what to rate down.">
-      <Textarea value={value} onChange={e => setValue(e.target.value)} rows={18} className="font-mono text-xs leading-relaxed" />
+      <Textarea value={value} onChange={e => setValue(e.target.value)} rows={18}
+        className="max-h-[70dvh] font-mono text-base leading-relaxed md:text-xs lg:max-h-none" />
       <div><Button size="sm" disabled={value === text || !value.trim()} onClick={() => void save()}><SaveIcon />Save</Button></div>
     </Section>
   )

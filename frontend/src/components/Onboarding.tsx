@@ -66,7 +66,8 @@ function Frame({ me, step, children }: { me: Me; step: number; children: React.R
     <div className="mx-auto flex min-h-full w-full max-w-[1500px] flex-col gap-5 px-4 pb-10 pt-4 sm:px-6">
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="font-display text-3xl leading-none">Welcome, {me.name.split(' ')[0]}</h1>
-        <ol className="flex flex-wrap items-center gap-1 text-xs">
+        {/* Narrow screens: the steps get their own row, so Log out stays beside the greeting. */}
+        <ol className="order-last flex w-full flex-wrap items-center gap-1 text-xs md:order-none md:w-auto">
           {STEPS.map((s, i) => (
             <li key={s} className={cn('rounded-full px-2.5 py-1', i === step ? 'bg-primary text-primary-foreground'
               : i < step ? 'bg-muted text-foreground' : 'text-muted-foreground')}>{i + 1}. {s}</li>
@@ -178,7 +179,8 @@ function Review({ s, onBack }: { s: Suggestions; onBack: () => void }) {
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium">Your profile</span>
         <span className="text-xs text-muted-foreground">This is what the ranking reads for every posting. Fix anything marked “(guess)”.</span>
-        <Textarea value={profile} onChange={e => setProfile(e.target.value)} rows={28} className="font-mono text-xs leading-relaxed" />
+        <Textarea value={profile} onChange={e => setProfile(e.target.value)} rows={28}
+          className="max-h-[70dvh] font-mono text-base leading-relaxed md:text-xs lg:max-h-none" />
       </div>
       <div className="flex flex-col gap-5">
         {s.notes && <p className="rounded-lg bg-muted/60 p-3 text-sm">{s.notes}</p>}

@@ -33,12 +33,12 @@ export function TermsEditor({ label, hint, values, onChange, placeholder }: {
         {values.map(v => (
           <Badge key={v} variant="secondary" className="gap-1 pr-1 font-normal">
             {v}
-            <button type="button" aria-label={`Remove ${v}`} className="rounded hover:bg-foreground/10" onClick={() => onChange(values.filter(x => x !== v))}>
+            <button type="button" aria-label={`Remove ${v}`} className="relative rounded after:absolute after:-inset-2 hover:bg-foreground/10" onClick={() => onChange(values.filter(x => x !== v))}>
               <XIcon className="size-3" /></button>
           </Badge>
         ))}
         <input value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={onKey} onBlur={add} placeholder={placeholder}
-          className="min-w-32 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-muted-foreground" />
+          className="min-w-32 flex-1 bg-transparent px-1 text-base outline-none md:text-sm placeholder:text-muted-foreground" />
       </div>
     </div>
   )
@@ -83,7 +83,7 @@ export function CompaniesEditor({ values, onChange }: { values: Company[]; onCha
         <Input className="w-36" placeholder="Board slug" value={slug} onChange={e => setSlug(e.target.value)} />
         <Select value={ats} onValueChange={setAts}>
           <SelectTrigger className="w-36" aria-label="Job board"><SelectValue /></SelectTrigger>
-          <SelectContent>
+          <SelectContent position="popper">
             <SelectItem value="unknown">Any board</SelectItem>
             <SelectItem value="greenhouse">Greenhouse</SelectItem>
             <SelectItem value="lever">Lever</SelectItem>

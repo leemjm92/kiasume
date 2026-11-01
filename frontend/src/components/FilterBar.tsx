@@ -13,7 +13,7 @@ export function FilterBar({ f, onChange, counts }: {
   const pick = (value: string, items: { value: string; text: string }[], key: keyof Filters, label: string) => (
     <Select value={value} onValueChange={v => set({ [key]: v } as Partial<Filters>)}>
       <SelectTrigger className="h-9 bg-background" aria-label={label}><SelectValue /></SelectTrigger>
-      <SelectContent>{items.map(i => <SelectItem key={i.value} value={i.value}>{i.text}</SelectItem>)}</SelectContent>
+      <SelectContent position="popper">{items.map(i => <SelectItem key={i.value} value={i.value}>{i.text}</SelectItem>)}</SelectContent>
     </Select>
   )
   return (

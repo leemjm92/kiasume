@@ -1,5 +1,5 @@
 // Your verdict on a posting, plus an optional note. Marks feed the classifier as calibration.
-// On phones the bar sticks to the bottom of the sheet with large tap targets.
+// On phones the bar sticks to the bottom of the sheet with large tap targets: three buttons over two.
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -29,10 +29,11 @@ export function MarkBar({ d, onMarked, sticky }: { d: PostingDetail; onMarked: (
 
   return (
     <section className={cn('flex flex-col gap-2', sticky && 'sticky bottom-0 z-10 -mx-5 border-t bg-background/95 px-5 pb-[max(env(safe-area-inset-bottom),12px)] pt-3 backdrop-blur')}>
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-        {LABELS.map(l => (
+      <div className={cn('grid gap-2', sticky ? 'grid-cols-6 md:grid-cols-5' : 'grid-cols-3 sm:grid-cols-5')}>
+        {LABELS.map((l, i) => (
           <Button key={l.value} variant={d.user_label === l.value ? 'default' : 'outline'} disabled={saving}
-            onClick={() => void choose(l.value)} className={cn(sticky ? 'h-12 text-base' : 'h-9')}
+            onClick={() => void choose(l.value)}
+            className={cn(sticky ? 'h-12 px-1 text-base md:col-span-1' : 'h-9', sticky && (i < 3 ? 'col-span-2' : 'col-span-3'))}
             aria-pressed={d.user_label === l.value}>
             {l.text}{!sticky && <Kbd className="ml-auto hidden lg:inline-flex">{l.key}</Kbd>}
           </Button>
@@ -40,7 +41,7 @@ export function MarkBar({ d, onMarked, sticky }: { d: PostingDetail; onMarked: (
       </div>
       <Textarea id={NOTE_ID} value={note} onChange={e => setNote(e.target.value)} rows={sticky ? 1 : 2}
         placeholder="Note (optional): why, so the classifier learns your taste"
-        className="min-h-0 resize-none text-sm" onBlur={() => {
+        className="min-h-0 resize-none text-base md:text-sm" onBlur={() => {
           if (d.user_label && note.trim() !== (d.user_note ?? '')) void mark(qc, d.id, d.user_label, note.trim() || null)
         }} />
     </section>

@@ -216,8 +216,13 @@ function ItemEditor({ it, first, last, set, move, remove }: {
       <div className="flex items-center gap-1 px-2 py-1">
         <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-1 py-1 text-left text-sm">
           <ChevronDownIcon className="size-4 shrink-0 transition-transform group-data-[state=open]:rotate-180" />
-          <span className="truncate">{itemTitle(it)}</span>
-          {typeof it.period === 'string' && it.period && <span className="shrink-0 text-xs text-muted-foreground">· {it.period}</span>}
+          {/* Phones: the period goes under the title, or the four buttons squeeze the title out. */}
+          <span className="flex min-w-0 flex-col sm:flex-row sm:items-center sm:gap-1">
+            <span className="truncate">{itemTitle(it)}</span>
+            {typeof it.period === 'string' && it.period && (
+              <span className="truncate text-xs text-muted-foreground sm:shrink-0"><span className="hidden sm:inline">· </span>{it.period}</span>
+            )}
+          </span>
         </CollapsibleTrigger>
         <Button size="icon-sm" variant="ghost" aria-label={it.hidden ? 'Show on resume' : 'Hide from resume'}
           onClick={() => set(x => { x.hidden = !x.hidden })}>{it.hidden ? <EyeOffIcon /> : <EyeIcon />}</Button>
@@ -254,7 +259,7 @@ function RichText({ html, onChange, rows }: { html: string; onChange: (html: str
   return (
     <label className="flex flex-col gap-1">
       <span className="text-xs text-muted-foreground">Text: blank line between paragraphs, “- ” for bullets</span>
-      <Textarea value={text} rows={rows} className="text-sm leading-relaxed"
+      <Textarea value={text} rows={rows} className="text-base leading-relaxed md:text-sm"
         onChange={e => { setText(e.target.value); onChange(textToHtml(e.target.value)) }} />
     </label>
   )

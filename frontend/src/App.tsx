@@ -1,7 +1,7 @@
-// Triage screen: queue on the left, posting on the right (a bottom sheet on phones), status and
+// Triage screen: queue on the left, posting on the right (full screen on phones), status and
 // Fetch / Rank on top. Keyboard on desktop: k down / j up, q/w/e/r/t mark, n note, o open the posting.
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { DownloadCloudIcon, FileUserIcon, InboxIcon, LogOutIcon, MoonIcon, SettingsIcon, SparklesIcon, SunIcon, TriangleAlertIcon, UserRoundIcon } from 'lucide-react'
+import { DownloadCloudIcon, FileUserIcon, InboxIcon, LogOutIcon, MoonIcon, SettingsIcon, SparklesIcon, SunIcon, TriangleAlertIcon, UserRoundIcon, XIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Detail } from '@/components/Detail'
 import { FilterBar } from '@/components/FilterBar'
@@ -11,7 +11,7 @@ import { ResumeEditor } from '@/components/ResumeEditor'
 import { StatusBar } from '@/components/StatusBar'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIsDesktop } from '@/hooks/use-media-query'
@@ -22,6 +22,7 @@ import { navigate } from '@/lib/nav'
 import { useJob } from '@/lib/jobs'
 import { mark, NOTE_ID } from '@/lib/mark'
 import { toast } from '@/lib/toast'
+import { cn } from '@/lib/utils'
 import { LABELS, postingsQuery, SOURCE_SHORT, type Filters, type Posting, type Status } from '@/lib/types'
 
 const FILTER_KEY = 'jf-filters'
@@ -107,9 +108,10 @@ export default function App({ me }: { me: Me }) {
 
   return (
     <div className="mx-auto flex min-h-full w-full min-w-0 max-w-7xl flex-col gap-4 px-4 pb-6 pt-4 sm:px-6">
+      {/* Phones: Jobs + theme/profile on the first row, the three actions sharing the second. */}
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="font-display text-3xl leading-none sm:text-4xl">Jobs</h1>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="order-last grid w-full grid-cols-3 gap-2 sm:order-none sm:ml-auto sm:flex sm:w-auto">
           <BusyButton busy={fetchBusy} cli={s?.fetch.where === 'cli'} what="A fetch"
             onClick={() => fetchJob.start('/api/fetch', {}).catch(() => {})}>
             <DownloadCloudIcon />Fetch
@@ -119,12 +121,14 @@ export default function App({ me }: { me: Me }) {
             <SparklesIcon />Rank{s?.pending ? <span className="tabular"> {s.pending}</span> : null}
           </BusyButton>
           <Button variant="outline" size="lg" onClick={() => setResumeOpen(true)}><FileUserIcon />Resume</Button>
-          <Button variant="ghost" size="icon" onClick={toggle} aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'}>
+        </div>
+        <div className="ml-auto flex items-center gap-1 sm:ml-0">
+          <Button variant="ghost" size="icon-lg" onClick={toggle} aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'}>
             {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label={`Signed in as ${me.name}`}><UserRoundIcon /></Button>
+              <Button variant="ghost" size="icon-lg" aria-label={`Signed in as ${me.name}`}><UserRoundIcon /></Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuLabel>{me.name}</DropdownMenuLabel>
@@ -157,7 +161,7 @@ export default function App({ me }: { me: Me }) {
                       description={filters.view === 'unmarked' ? 'All caught up for these filters.' : 'Try other filters.'} />}
           </div>
           {!isDesktop && items.length > 0 && (
-            <p className="border-t px-4 py-2 text-xs text-muted-foreground">Swipe a row right for interested, left for not interested.</p>
+            <p className="hidden border-t px-4 py-2 text-xs text-muted-foreground pointer-coarse:block">Swipe a row right for interested, left for not interested.</p>
           )}
         </Pane>
 
@@ -170,22 +174,23 @@ export default function App({ me }: { me: Me }) {
       </div>
 
       {/* The master resume; per-posting tailored copies live in each posting's drafts. */}
-      <Sheet open={resumeOpen} onOpenChange={setResumeOpen}>
-        <SheetContent side={isDesktop ? 'right' : 'bottom'} className={isDesktop
-          ? 'flex flex-col gap-0 p-5 pt-10 data-[side=right]:w-[min(1400px,96vw)] data-[side=right]:sm:max-w-none'
-          : 'max-h-[92dvh] overflow-auto rounded-t-2xl p-5 pt-10'}>
-          <SheetHeader className="p-0 pb-2"><SheetTitle>Your resume</SheetTitle></SheetHeader>
-          {resumeOpen && <ResumeEditor className={isDesktop ? 'flex-1' : undefined} />}
-        </SheetContent>
-      </Sheet>
-
-      {!isDesktop && (
-        <Sheet open={sheetOpen && !!selected} onOpenChange={setSheetOpen}>
-          <SheetContent side="bottom" className="max-h-[92dvh] overflow-auto rounded-t-2xl p-5 pb-0 pt-10">
-            <SheetHeader className="sr-only"><SheetTitle>Posting</SheetTitle></SheetHeader>
-            {selected && <Detail key={selected} id={selected} onMarked={afterMark} sticky />}
+      {isDesktop ? (
+        <Sheet open={resumeOpen} onOpenChange={setResumeOpen}>
+          <SheetContent side="right" className="flex flex-col gap-0 p-5 pt-10 data-[side=right]:w-[min(1400px,96vw)] data-[side=right]:sm:max-w-none">
+            <SheetHeader className="p-0 pb-2"><SheetTitle>Your resume</SheetTitle></SheetHeader>
+            {resumeOpen && <ResumeEditor className="flex-1" />}
           </SheetContent>
         </Sheet>
+      ) : (
+        <PhoneSheet open={resumeOpen} onOpenChange={setResumeOpen} title="Your resume" bodyClassName="pt-0">
+          {resumeOpen && <ResumeEditor />}
+        </PhoneSheet>
+      )}
+
+      {!isDesktop && (
+        <PhoneSheet open={sheetOpen && !!selected} onOpenChange={setSheetOpen} title="Posting" bodyClassName="pb-0">
+          {selected && <Detail key={selected} id={selected} onMarked={afterMark} sticky />}
+        </PhoneSheet>
       )}
     </div>
   )
@@ -198,8 +203,31 @@ function BusyButton({ busy, cli, what, disabled, onClick, children }: {
   if (!busy) return button
   return (
     <Tooltip>
-      <TooltipTrigger asChild><span tabIndex={0}>{button}</span></TooltipTrigger>
+      <TooltipTrigger asChild><span tabIndex={0} className="grid">{button}</span></TooltipTrigger>
       <TooltipContent>{what} is already running{cli ? ' from the command line' : ''}.</TooltipContent>
     </Tooltip>
+  )
+}
+
+// Phones: the whole screen (dynamic viewport height, so no gap under the browser bars), a title
+// bar with Close that stays put, and the body scrolling beneath it.
+function PhoneSheet({ open, onOpenChange, title, bodyClassName, children }: {
+  open: boolean; onOpenChange: (open: boolean) => void; title: string; bodyClassName?: string; children: React.ReactNode
+}) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="bottom" showCloseButton={false} aria-describedby={undefined}
+        className="gap-0 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] data-[side=bottom]:h-dvh data-[side=bottom]:border-t-0">
+        <div className="flex shrink-0 items-center gap-2 border-b pb-1 pl-5 pr-2 pt-[max(env(safe-area-inset-top),0.25rem)]">
+          <SheetTitle className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{title}</SheetTitle>
+          <SheetClose asChild>
+            <Button variant="ghost" size="icon-lg" className="size-11" aria-label="Close"><XIcon className="size-5" /></Button>
+          </SheetClose>
+        </div>
+        <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-5 pb-[max(env(safe-area-inset-bottom),1.25rem)]', bodyClassName)}>
+          {children}
+        </div>
+      </SheetContent>
+    </Sheet>
   )
 }

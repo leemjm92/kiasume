@@ -9,7 +9,7 @@ export function InfoTip({ children, className, label = 'More info' }: { children
     <Popover>
       <PopoverTrigger asChild>
         <button type="button" aria-label={label}
-          className={cn('inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-colors hover:text-foreground', className)}>
+          className={cn('relative inline-flex size-4 shrink-0 items-center after:absolute after:-inset-2 justify-center rounded-full text-muted-foreground/70 transition-colors hover:text-foreground', className)}>
           <InfoIcon className="size-3.5" />
         </button>
       </PopoverTrigger>

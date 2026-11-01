@@ -63,9 +63,10 @@ export function ApplicationPage({ id }: { id: string }) {
 
   return (
     <Shell>
+      {/* The title wants ~24rem: on narrow screens it takes its own row and the actions go below it. */}
       <header className="flex flex-wrap items-start gap-3">
         <Button variant="ghost" size="sm" onClick={() => navigate('/')}><ArrowLeftIcon />Jobs</Button>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-1 basis-96 flex-col gap-0.5">
           <h1 className="text-lg font-medium leading-snug">{d.title}</h1>
           <p className="text-sm text-muted-foreground">
             {[d.company, d.location].filter(Boolean).join(' · ')}{' · '}
@@ -73,15 +74,17 @@ export function ApplicationPage({ id }: { id: string }) {
               Open posting<ExternalLinkIcon className="size-3.5" /></a>
           </p>
         </div>
-        <Button variant={drafted ? 'outline' : 'default'} disabled={busy || !d.can_draft}
-          title={d.can_draft ? undefined : 'Mark the posting applied or interested first'}
-          onClick={() => {
-            if (drafted && r.changes.length && !confirm('Redraft? The pending changes are replaced by a new draft (your accepted changes and edits stay).')) return
-            draft.start('/api/draft', { id }).catch(() => {})
-          }}>
-          {drafted ? <><RefreshCwIcon />Redraft</> : 'Draft resume changes + cover letter'}
-        </Button>
-        {(drafted || r.tailored || r.session) && <DiscardDraft id={id} r={r} busy={busy} onDone={refresh} />}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant={drafted ? 'outline' : 'default'} disabled={busy || !d.can_draft}
+            title={d.can_draft ? undefined : 'Mark the posting applied or interested first'}
+            onClick={() => {
+              if (drafted && r.changes.length && !confirm('Redraft? The pending changes are replaced by a new draft (your accepted changes and edits stay).')) return
+              draft.start('/api/draft', { id }).catch(() => {})
+            }}>
+            {drafted ? <><RefreshCwIcon />Redraft</> : 'Draft resume changes + cover letter'}
+          </Button>
+          {(drafted || r.tailored || r.session) && <DiscardDraft id={id} r={r} busy={busy} onDone={refresh} />}
+        </div>
       </header>
       <JobProgress job={draft} label="Drafting with Opus (1-3 min)" />
 
@@ -132,7 +135,7 @@ function DiscardDraft({ id, r, busy, onDone }: { id: string; r: Review; busy: bo
       <DialogTrigger asChild>
         <Button variant="ghost" disabled={busy} title="Start over from your master resume"><ArchiveIcon />Discard draft</Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Discard draft?</DialogTitle>
           <DialogDescription>
@@ -313,7 +316,7 @@ function PickPopover({ id, pick, change, onDecide, onClose, onCommented }: {
         </div>
       )}
       <Textarea autoFocus={!change} value={text} onChange={e => setText(e.target.value)} rows={2} placeholder="Comment for Claude…"
-        onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void add() }} className="text-sm" />
+        onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void add() }} className="text-base md:text-sm" />
       <div><Button size="sm" variant="outline" disabled={!text.trim()} onClick={() => void add()}><MessageSquarePlusIcon />Add comment</Button></div>
     </div>
   )
@@ -399,7 +402,7 @@ function AskClaude({ id, r, revise, busy }: { id: string; r: Review; revise: Job
           <Button size="icon-sm" variant="ghost" aria-label="Delete comment" onClick={() => void remove(c.id)}><Trash2Icon /></Button>
         </div>
       ))}
-      <Textarea value={instruction} onChange={e => setInstruction(e.target.value)} rows={2} className="text-sm"
+      <Textarea value={instruction} onChange={e => setInstruction(e.target.value)} rows={2} className="text-base md:text-sm"
         placeholder="Anything else? e.g. “shorter summary”, “lead with the agent work”, “rewrite the letter’s opening”"
         onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && canSend) send() }} />
       <div className="flex items-center gap-2">
@@ -438,7 +441,7 @@ function ManualEditor({ id, tailored, onSaved, onDirty }: {
   }
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="rounded-xl border p-3">
-      <CollapsibleTrigger className="group flex w-full items-center gap-1 text-left text-sm font-medium">
+      <CollapsibleTrigger className="group flex w-full flex-wrap items-center gap-1 text-left text-sm font-medium">
         <ChevronDownIcon className="size-4 transition-transform group-data-[state=open]:rotate-180" />Edit by hand
         <span className="pl-1 text-xs font-normal text-muted-foreground">this posting’s copy; your master resume is unchanged</span>
       </CollapsibleTrigger>

@@ -47,7 +47,7 @@ export function ExtraInfo({ id, text }: { id: string; text: string }) {
       <label htmlFor={`extra-${id}`} className="text-xs text-muted-foreground">
         A relevant project, why this company, availability: facts here may be used like your resume.
       </label>
-      <Textarea id={`extra-${id}`} value={value} onChange={e => setValue(e.target.value)} rows={3} className="text-sm" />
+      <Textarea id={`extra-${id}`} value={value} onChange={e => setValue(e.target.value)} rows={3} className="text-base md:text-sm" />
       <div><Button size="sm" variant="outline" disabled={!dirty} onClick={() => void save()}><SaveIcon />Save</Button></div>
     </div>
   )
@@ -66,7 +66,7 @@ export function FileEditor({ id, name, text }: { id: string; name: string; text:
 
   return (
     <div className="flex flex-col gap-2">
-      <Textarea value={value} onChange={e => setValue(e.target.value)} rows={22} className="font-mono text-xs leading-relaxed" />
+      <Textarea value={value} onChange={e => setValue(e.target.value)} rows={22} className="font-mono text-base leading-relaxed md:text-xs" />
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={!dirty} onClick={() => void save()}><SaveIcon />Save</Button>
         <Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(value).then(() => toast('Copied', 'success'))}>
