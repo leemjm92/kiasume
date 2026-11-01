@@ -48,7 +48,8 @@ def test_linkedin_cards_and_detail():
 def test_mcf_parse_result():
     job = mcf.parse_result({
         "uuid": "abc", "title": "AI Engineer",
-        "metadata": {"newPostingDate": "2026-10-30", "jobDetailsUrl": "https://mcf/job/abc", "isHideSalary": False},
+        "metadata": {"newPostingDate": "2026-10-30", "jobDetailsUrl": "https://mcf/job/abc", "isHideSalary": False,
+                     "expiryDate": "2026-11-29T00:00:00.000Z"},
         "postedCompany": {"name": "SEVEN 365 PTE. LTD."}, "hiringCompany": None,
         "salary": {"minimum": 4000, "maximum": 7800, "type": {"salaryType": "Monthly"}},
         "positionLevels": [{"position": "Senior Executive"}], "skills": [{"skill": "AI Agents"}],
@@ -56,7 +57,7 @@ def test_mcf_parse_result():
     assert job.id == "mcf:abc"
     assert job.company == "SEVEN 365 PTE. LTD."
     assert (job.salary_min, job.salary_max, job.salary_period) == (4000, 7800, "monthly")
-    assert job.meta["skills"] == ["AI Agents"]
+    assert job.meta["skills"] == ["AI Agents"] and job.meta["closes"] == "2026-11-29"
 
 
 def test_careers_gov_listing_and_detail():

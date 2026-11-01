@@ -22,7 +22,28 @@ export type PostingDetail = {
   user_label: Label | null; user_note: string | null; user_label_at: string | null
   fit: Fit | null; score: number | null; payload: Verdict | null
   also_posted_at: string[]; application: string[]; can_draft: boolean; additional_info: string
-  tailored_resume: boolean; pending_changes: number
+  tailored_resume: boolean; pending_changes: number; has_letter: boolean; sent: Sent[]; events: AppEvent[]
+}
+
+// The tracker (src/jobs_filter/tracker.py): what happened after you applied.
+export type Stage = 'applied' | 'acknowledged' | 'assessment' | 'interview' | 'offer' | 'accepted' | 'declined'
+  | 'rejected' | 'withdrawn'
+export type AppEvent = { id: number; stage: Stage; on_date: string; note: string | null; created_at: string
+  meta: { round?: number; at_stage?: Stage; sent?: string } }
+export type Sent = { stamp: string; files: string[]; resume?: 'tailored' | 'master'; cover?: 'drafted' | 'upload' | 'none'
+  on_date?: string | null; at?: string }
+export type Application = {
+  id: string; title: string; company: string | null; source: string; url: string; location: string | null
+  score: number | null; fit: Fit | null; role_type: string | null; label: Label | null; closes: string | null
+  applied_on: string | null; events: AppEvent[]; stage: Stage; status: Stage | 'no_reply'; last_date: string
+  days_since: number; follow_up: boolean; follow_up_from: string | null
+}
+export type Rates = { key: string; applications: number; responded: number; interviewed: number
+  response_rate: number | null; interview_rate: number | null }
+export type Stats = {
+  total: number; funnel: { key: string; count: number }[]; per_week: { week: string; count: number }[]
+  by_band: Rates[]; by_source: Rates[]; by_role: Rates[]
+  response_time: { key: 'government' | 'private'; applications: number; responses: number; median_days: number | null }[]
 }
 
 export type Busy = { running: boolean; job_id: string | null; pid: number | null; where: 'ui' | 'cli' | null }
@@ -59,10 +80,11 @@ export const LABEL_TEXT: Record<Label, string> = Object.fromEntries(LABELS.map(l
 export const SOURCES = [
   { value: 'all', text: 'All sources' }, { value: 'mcf', text: 'MyCareersFuture' },
   { value: 'careers_gov', text: 'Careers@Gov' }, { value: 'workday', text: 'Public Service (Workday)' },
-  { value: 'ats', text: 'Company boards' }, { value: 'linkedin', text: 'LinkedIn' },
+  { value: 'ats', text: 'Company boards' }, { value: 'linkedin', text: 'LinkedIn' }, { value: 'manual', text: 'Added by hand' },
 ]
 export const SOURCE_SHORT: Record<string, string> = {
   mcf: 'MCF', careers_gov: 'Careers@Gov', workday: 'Workday', greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', linkedin: 'LinkedIn',
+  manual: 'Added by hand', ats: 'Company boards',
 }
 export const REMOTE = [
   { value: 'all', text: 'Any work mode' }, { value: 'not_remote', text: 'Onsite / hybrid' },

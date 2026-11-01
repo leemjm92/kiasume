@@ -13,6 +13,7 @@ are shared; ranks, marks, resumes and applications belong to the logged-in user.
 from __future__ import annotations
 
 import base64
+import datetime
 import json
 import os
 import re
@@ -31,11 +32,11 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import applications, onboard, resume, tailor, users
+from .. import applications, manual, onboard, resume, tailor, tracker, users
 from ..config import ROOT, load_config, resolve
 from ..linkedin_session import STATE_KEY, lock_path
 from ..locks import PidLock, classify_lock, fetch_lock, other_processes
-from ..pipeline import classify_pending, collect
+from ..pipeline import classify_one, classify_pending, collect
 from ..store import Store
 from . import jobs
 
@@ -111,6 +112,42 @@ class FileBody(BaseModel):
     id: str
     name: str
     text: str
+
+
+Stage = Literal["applied", "acknowledged", "assessment", "interview", "offer", "accepted", "declined", "rejected",
+                "withdrawn"]
+
+
+class EventBody(BaseModel):
+    id: str
+    stage: Stage
+    on_date: datetime.date | None = None  # default today
+    note: str | None = None
+
+
+class EventEditBody(BaseModel):
+    event_id: int
+    stage: Stage | None = None
+    on_date: datetime.date | None = None
+    note: str | None = None
+
+
+class EventDeleteBody(BaseModel):
+    event_id: int
+
+
+class AppliedBody(BaseModel):
+    id: str
+    on_date: datetime.date | None = None  # default today
+    note: str | None = None
+    resume: Literal["tailored", "master"] = "master"
+    cover: Literal["drafted", "upload", "none"] = "none"
+    cover_pdf_base64: str | None = None  # cover == "upload"
+
+
+class ManualBody(BaseModel):
+    url: str = ""
+    text: str = ""
 
 
 class LoginBody(BaseModel):
@@ -467,6 +504,9 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         d["additional_info"] = applications.load_extra(m.cfg, id)
         d["tailored_resume"] = applications.tailored_path(m.cfg, id).exists()
         d["pending_changes"] = len(applications.load_changes(m.cfg, id))
+        d["has_letter"] = applications.has_letter(m.cfg, id)
+        d["sent"] = applications.list_sent(m.cfg, id)
+        d["events"] = [tracker.event_dict(e) for e in s.events(m.id, id)]
         return d
 
     @app.post("/api/label")
@@ -478,6 +518,120 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
     @app.get("/api/facets")
     def facets(m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
         return s.facets(m.id)
+
+    # -- the tracker: your applications' timelines (tracker.py) --------------------------------------
+
+    def one_application(m: Me, s: Store, job_id: str) -> dict[str, Any] | None:
+        return next((a for a in tracker.applications(cfg, s, m.id) if a["id"] == job_id), None)
+
+    @app.get("/api/applications")
+    def list_applications(m: Me = Depends(me), s: Store = Depends(store)) -> list[dict[str, Any]]:
+        return tracker.applications(cfg, s, m.id)
+
+    @app.get("/api/applications/stats")
+    def application_stats(m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
+        return tracker.analytics(cfg, s, m.id)
+
+    @app.post("/api/applications/event")
+    def add_event(body: EventBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
+        if not s.exists(body.id):
+            raise HTTPException(404, f"no posting {body.id}")
+        has_applied = any(e["stage"] == "applied" for e in s.events(m.id, body.id))
+        if body.stage == "applied" and has_applied:
+            raise HTTPException(409, "this application already has its applied date; edit that one")
+        if body.stage != "applied" and not has_applied:
+            raise HTTPException(409, "log the application first (Applied)")
+        on = (body.on_date or tracker.today()).isoformat()
+        event_id = s.add_event(m.id, body.id, body.stage, on, (body.note or "").strip() or None)
+        tracker.renumber(s, m.id, body.id)
+        return {"event_id": event_id, "application": one_application(m, s, body.id)}
+
+    @app.post("/api/applications/event/edit")
+    def edit_event(body: EventEditBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
+        e = s.event(m.id, body.event_id)
+        if e is None:
+            raise HTTPException(404, "no such event (refresh the page)")
+        if body.stage and body.stage != e["stage"] and "applied" in (body.stage, e["stage"]):
+            raise HTTPException(400, "the applied event stays applied; change its date instead")
+        fields: dict[str, Any] = {}
+        if body.stage:
+            fields["stage"] = body.stage
+        if body.on_date:
+            fields["on_date"] = body.on_date.isoformat()
+        if body.note is not None:
+            fields["note"] = body.note.strip() or None
+        s.update_event(m.id, body.event_id, **fields)
+        tracker.renumber(s, m.id, e["job_id"])
+        return {"application": one_application(m, s, e["job_id"])}
+
+    @app.post("/api/applied")
+    def applied(body: AppliedBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
+        """The Applied dialog: record the applied event (one per posting; again = change its date
+        and note), mark the posting applied, then snapshot the resume and cover letter that were
+        sent. The application is recorded even if printing fails; that comes back as snapshot_error."""
+        r = s.get(body.id, m.id)
+        if r is None:
+            raise HTTPException(404, f"no posting {body.id}")
+        if body.resume == "tailored" and not applications.tailored_path(m.cfg, body.id).exists():
+            raise HTTPException(400, "this posting has no tailored resume")
+        if body.cover == "drafted" and not applications.has_letter(m.cfg, body.id):
+            raise HTTPException(400, "this posting has no drafted cover letter")
+        pdf = None
+        if body.cover == "upload":
+            try:
+                pdf = base64.b64decode(body.cover_pdf_base64 or "", validate=True)
+            except ValueError as e:
+                raise HTTPException(400, "send the PDF base64-encoded") from e
+            if len(pdf) > MAX_PDF_BYTES:
+                raise HTTPException(413, "PDF over 10 MB")
+            if not pdf.startswith(b"%PDF"):
+                raise HTTPException(400, "that isn't a PDF")
+        on = (body.on_date or tracker.today()).isoformat()
+        note = (body.note or "").strip() or None
+        existing = next((e for e in s.events(m.id, body.id) if e["stage"] == "applied"), None)
+        if existing:
+            s.update_event(m.id, existing["id"], on_date=on, note=note)
+            event_id = existing["id"]
+        else:
+            event_id = s.add_event(m.id, body.id, "applied", on, note)
+        if r["user_label"] != "applied":
+            s.set_label(body.id, "applied", r["user_note"], m.id)
+        stamp, error = None, None
+        try:
+            stamp = applications.snapshot_sent(m.cfg, body.id, body.resume, body.cover, pdf, on)
+            meta = json.loads(s.event(m.id, event_id)["meta"] or "{}")
+            s.update_event(m.id, event_id, meta={**meta, "sent": stamp})
+        except Exception as e:  # recorded anyway; the dialog says what went wrong
+            error = str(e) or type(e).__name__
+        tracker.renumber(s, m.id, body.id)
+        return {"application": one_application(m, s, body.id), "sent": stamp, "snapshot_error": error}
+
+    @app.get("/api/applications/sent")
+    def sent_file(id: str, stamp: str, name: str, m: Me = Depends(me), s: Store = Depends(store)) -> FileResponse:
+        path = applications.sent_file(m.cfg, id, stamp, name)
+        if path is None:
+            raise HTTPException(404, f"no {name} sent for {id}")
+        row = s.get(id, m.id)
+        company = row["company"] if row else None
+        if name.endswith(".pdf"):
+            data = resume.load(path.with_name("resume.json")) if path.with_name("resume.json").exists() else {}
+            download = resume.pdf_name(data, company, "Resume" if name == "resume.pdf" else "Cover Letter")
+        else:
+            download = name
+        return FileResponse(path, headers={"Content-Disposition": f'attachment; filename="{download}"'})
+
+    @app.post("/api/applications/event/delete")
+    def delete_event(body: EventDeleteBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
+        """Mistakes happen. Deleting the applied event takes the posting off the tracker (its mark
+        and anything snapshotted stay)."""
+        e = s.event(m.id, body.event_id)
+        if e is None:
+            raise HTTPException(404, "no such event (refresh the page)")
+        if e["stage"] == "applied" and len(s.events(m.id, e["job_id"])) > 1:
+            raise HTTPException(409, "delete the later events first")
+        s.delete_event(m.id, body.event_id)
+        tracker.renumber(s, m.id, e["job_id"])
+        return {"application": one_application(m, s, e["job_id"])}
 
     # -- status -----------------------------------------------------------------
 
@@ -547,6 +701,39 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
             return {"done": rep.done, "failed": rep.failed}
 
         return jobs.start_job("rank", run, meta={"key": m.id, "limit": body.limit}).snapshot(include_items=False)
+
+    @app.post("/api/postings/manual")
+    def add_posting(body: ManualBody, m: Me = Depends(me)) -> dict[str, Any]:
+        """Add posting: a job that fetches the link (politely) and/or reads the pasted text with
+        Claude, stores the posting unless it is already there, then ranks it for you. Its items:
+        fetching, parsing, added {id, existing}, ranking, ranked {fit, score} (or rank_failed)."""
+        if not body.url.strip() and not body.text.strip():
+            raise HTTPException(400, "paste a link or the posting's text")
+        if (existing := jobs.running("add", m.id)) is not None:
+            return existing.snapshot(include_items=False)
+
+        def run(job: jobs.Job) -> Any:
+            job.emit({"type": "start", "done": 0, "total": 2})
+            st = Store(db_path)
+            try:
+                out = manual.add_posting(cfg, st, m.id, body.url, body.text, emit=job.emit)
+                job.emit({"type": "added", "done": 1, "total": 2, **out})
+                ranked = st.db.execute("SELECT 1 FROM rankings WHERE user_id = ? AND job_id = ?", (m.id, out["id"])).fetchone()
+                if not ranked and Path(m.cfg["classifier"]["profile"]).exists():
+                    job.emit({"type": "ranking", "id": out["id"]})
+                    try:
+                        result = classify_one(cfg, st, m.id, out["id"])
+                        job.emit({"type": "ranked", "done": 2, "total": 2, "id": out["id"], "fit": result["fit"],
+                                  "score": result["score"]})
+                    except Exception as e:  # the posting is saved either way; Rank picks it up later
+                        job.emit({"type": "rank_failed", "done": 2, "total": 2, "id": out["id"], "error": str(e)[:300]})
+                else:
+                    job.emit({"type": "ranked", "done": 2, "total": 2, "id": out["id"]})
+            finally:  # a ManualError ends the job; its message is shown in the Add posting box
+                st.close()
+            return out
+
+        return jobs.start_job("add", run, meta={"key": m.id}).snapshot(include_items=False)
 
     def key(m: Me, job_id: str) -> str:
         return f"{m.id}:{job_id}"

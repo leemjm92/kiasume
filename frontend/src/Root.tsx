@@ -1,8 +1,10 @@
 // Picks the screen: a setup link, the profile picker when nobody is logged in, onboarding for a new
-// profile, then /settings, /apply/<id> (a posting's application) or the triage list.
+// profile, then /settings, /applications (the tracker), /apply/<id> (a posting's application) or the
+// triage list.
 import { TriangleAlertIcon } from 'lucide-react'
 import App from './App'
 import { ApplicationPage } from '@/components/ApplicationPage'
+import { ApplicationsPage } from '@/components/Applications'
 import { Home, Setup } from '@/components/Auth'
 import { EmptyHint } from '@/components/kit'
 import { Onboarding } from '@/components/Onboarding'
@@ -20,6 +22,7 @@ export function Root() {
   if (me.data === null) return <Home />
   if (!me.data.onboarded) return <Onboarding me={me.data} />
   if (path === '/settings') return <SettingsPage me={me.data} />
+  if (path === '/applications') return <ApplicationsPage />
   const id = applyId(path)
   return id ? <ApplicationPage key={id} id={id} /> : <App me={me.data} />
 }

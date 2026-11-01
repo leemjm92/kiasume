@@ -35,8 +35,8 @@ export function Detail({ id, onMarked, sticky }: { id: string; onMarked: (next: 
           {d.fit && <span className={cn('tabular rounded-md px-2 py-0.5 text-sm font-medium', FIT_TONE[d.fit])}>{FIT_LABEL[d.fit]} · {d.score}</span>}
           {v && <Badge variant="outline" className="font-normal">{ROLE_TEXT[v.role_type] ?? v.role_type}</Badge>}
           {remote && <Badge variant="outline" className="font-normal">{remote}</Badge>}
-          <a href={d.url} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-sm text-sure hover:underline">
-            Open posting<ExternalLinkIcon className="size-3.5" /></a>
+          {d.url && <a href={d.url} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-sm text-sure hover:underline">
+            Open posting<ExternalLinkIcon className="size-3.5" /></a>}
         </div>
       </header>
 

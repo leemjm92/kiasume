@@ -3,12 +3,15 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DownloadCloudIcon, FileUserIcon, InboxIcon, LogOutIcon, MoonIcon, SettingsIcon, SparklesIcon, SunIcon, TriangleAlertIcon, UserRoundIcon, XIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { AddPosting } from '@/components/AddPosting'
+import { AppliedDialog } from '@/components/AppliedDialog'
 import { Detail } from '@/components/Detail'
 import { FilterBar } from '@/components/FilterBar'
 import { EmptyHint, JobProgress, Pane } from '@/components/kit'
 import { Queue } from '@/components/Queue'
 import { ResumeEditor } from '@/components/ResumeEditor'
 import { StatusBar } from '@/components/StatusBar'
+import { TopNav } from '@/components/TopNav'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -42,6 +45,8 @@ export default function App({ me }: { me: Me }) {
   useEffect(() => { if (selected) sessionStorage.setItem('jf-selected', selected) }, [selected])
   const [sheetOpen, setSheetOpen] = useState(false)
   const [resumeOpen, setResumeOpen] = useState(false)
+  const [applyFor, setApplyFor] = useState<string | null>(null)  // q: the Applied dialog for this posting
+  const [added, setAdded] = useState<string | null>(null)  // desktop: a posting just added by hand, in a side sheet
   const [last, setLast] = useState<Progress | null>(null)
   useEffect(() => localStorage.setItem(FILTER_KEY, JSON.stringify(filters)), [filters])
 
@@ -82,14 +87,16 @@ export default function App({ me }: { me: Me }) {
     if (!isDesktop) return
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement
-      if (t.closest('input, textarea, [role="combobox"], [role="listbox"]') || e.metaKey || e.ctrlKey || e.altKey) return
+      if (t.closest('input, textarea, [role="combobox"], [role="listbox"], [role="dialog"]') || e.metaKey || e.ctrlKey
+          || e.altKey || applyFor) return
       if (e.key === 'k') move(1)
       else if (e.key === 'j') move(-1)
       else if (e.key === 'n') { e.preventDefault(); document.getElementById(NOTE_ID)?.focus() }
       else if (e.key === 'o' && active) window.open(items.find(p => p.id === active)?.url, '_blank', 'noreferrer')
       else {
         const l = LABELS.find(x => x.key === e.key)
-        if (l && active) {
+        if (l?.value === 'applied' && active) setApplyFor(active)
+        else if (l && active) {
           const id = active
           afterMark(true)
           void mark(qc, id, l.value, null).then(() => toast(`Marked ${l.text.toLowerCase()}`, 'success'))
@@ -110,7 +117,8 @@ export default function App({ me }: { me: Me }) {
     <div className="mx-auto flex min-h-full w-full min-w-0 max-w-7xl flex-col gap-4 px-4 pb-6 pt-4 sm:px-6">
       {/* Phones: Jobs + theme/profile on the first row, the three actions sharing the second. */}
       <header className="flex flex-wrap items-center gap-3">
-        <h1 className="font-display text-3xl leading-none sm:text-4xl">Jobs</h1>
+        <h1 className="sr-only">Jobs</h1>
+        <TopNav />
         <div className="order-last grid w-full grid-cols-3 gap-2 sm:order-none sm:ml-auto sm:flex sm:w-auto">
           <BusyButton busy={fetchBusy} cli={s?.fetch.where === 'cli'} what="A fetch"
             onClick={() => fetchJob.start('/api/fetch', {}).catch(() => {})}>
@@ -151,6 +159,7 @@ export default function App({ me }: { me: Me }) {
       {/* minmax(0, …) keeps truncated text from widening the column past a phone screen. */}
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
         <Pane title={<span className="tabular">{items.length} postings</span>} bodyClassName="p-0"
+          actions={<AddPosting onOpen={id => { if (isDesktop) setAdded(id); else { setSelected(id); setSheetOpen(true) } }} />}
           className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)]" >
           <div className="lg:max-h-[calc(100vh-6rem)] lg:overflow-auto">
             {list.error ? <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load postings" description={String(list.error)} />
@@ -186,6 +195,18 @@ export default function App({ me }: { me: Me }) {
           {resumeOpen && <ResumeEditor />}
         </PhoneSheet>
       )}
+
+      {isDesktop && (
+        <Sheet open={!!added} onOpenChange={o => { if (!o) setAdded(null) }}>
+          <SheetContent side="right" className="overflow-auto p-5 pt-10 data-[side=right]:w-[min(760px,96vw)] data-[side=right]:sm:max-w-none">
+            <SheetHeader className="sr-only"><SheetTitle>Added posting</SheetTitle></SheetHeader>
+            {added && <Detail key={added} id={added} onMarked={() => {}} sticky={false} />}
+          </SheetContent>
+        </Sheet>
+      )}
+
+      {applyFor && <AppliedDialog id={applyFor} open onOpenChange={o => { if (!o) setApplyFor(null) }}
+        onDone={() => { if (applyFor === active) afterMark(true) }} />}
 
       {!isDesktop && (
         <PhoneSheet open={sheetOpen && !!selected} onOpenChange={setSheetOpen} title="Posting" bodyClassName="pb-0">
