@@ -160,6 +160,10 @@ def test_analytics_on_a_small_fixture(tmp_path):
     assert a["total"] == 5
     assert {f["key"]: f["count"] for f in a["funnel"]} == {
         "applied": 5, "responded": 3, "assessment_or_interview": 2, "offer": 1, "accepted": 1}
+    assert {(f["source"], f["target"]): f["count"] for f in a["flow"]} == {
+        ("applied", "acknowledged"): 1, ("acknowledged", "interview"): 1, ("interview", "offer"): 1,
+        ("offer", "accepted@offer"): 1, ("applied", "rejected@applied"): 1, ("applied", "assessment"): 1,
+        ("assessment", "waiting@assessment"): 1, ("applied", "waiting@applied"): 1, ("applied", "withdrawn@applied"): 1}
     assert a["per_week"] == [{"week": "2026-10-05", "count": 2}, {"week": "2026-10-12", "count": 2},
                              {"week": "2026-10-19", "count": 1}, {"week": "2026-10-26", "count": 0}]
     bands = {b["key"]: (b["applications"], b["responded"], b["interviewed"]) for b in a["by_band"]}

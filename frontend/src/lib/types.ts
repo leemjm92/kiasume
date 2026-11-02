@@ -41,7 +41,8 @@ export type Application = {
 export type Rates = { key: string; applications: number; responded: number; interviewed: number
   response_rate: number | null; interview_rate: number | null }
 export type Stats = {
-  total: number; funnel: { key: string; count: number }[]; per_week: { week: string; count: number }[]
+  total: number; funnel: { key: string; count: number }[]
+  flow: { source: string; target: string; count: number }[]; per_week: { week: string; count: number }[]
   by_band: Rates[]; by_source: Rates[]; by_role: Rates[]
   response_time: { key: 'government' | 'private'; applications: number; responses: number; median_days: number | null }[]
 }

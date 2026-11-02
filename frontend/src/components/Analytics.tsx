@@ -1,10 +1,14 @@
 // How your applications are going: the funnel, applications per week, then response and interview rates
 // by the classifier's score band, source and role type, and time to a first reply for government vs.
 // private employers. Plain bars and tables (one hue, every number written out), readable on a phone.
+// Flow swaps all that for one Sankey of where the applications went.
 import { useQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
 import { BarChart3Icon, TriangleAlertIcon } from 'lucide-react'
+import { Flow } from '@/components/Flow'
 import { EmptyHint, Stat, StatRow } from '@/components/kit'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { api } from '@/lib/api'
 import { shortDate } from '@/lib/tracker'
@@ -15,9 +19,12 @@ const FUNNEL_TEXT: Record<string, string> = {
   accepted: 'Accepted',
 }
 const pct = (x: number | null) => (x == null ? '–' : `${Math.round(x * 100)}%`)
+const VIEW_KEY = 'jf-analytics-view'
 
 export function Analytics() {
   const q = useQuery({ queryKey: ['stats'], queryFn: () => api<Stats>('/api/applications/stats') })
+  const [view, setView] = useState(() => localStorage.getItem(VIEW_KEY) === 'flow' ? 'flow' : 'overview')
+  useEffect(() => { localStorage.setItem(VIEW_KEY, view) }, [view])
   if (q.error) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load the numbers" description={String(q.error)} />
   if (!q.data) return <Skeleton className="h-96" />
   const s = q.data
@@ -32,54 +39,67 @@ export function Analytics() {
         <Stat label="Interview rate" value={pct(by.assessment_or_interview / s.total)} hint="Reached an assessment or an interview." />
       </StatRow>
 
-      <Section title="Funnel">
-        <ul className="flex flex-col gap-2">
-          {s.funnel.map(f => (
-            <li key={f.key} className="flex flex-col gap-1">
-              <div className="flex items-baseline justify-between gap-2 text-sm">
-                <span>{FUNNEL_TEXT[f.key] ?? f.key}</span>
-                <span className="tabular text-muted-foreground">{f.count} · {pct(f.count / s.total)}</span>
-              </div>
-              <Bar value={f.count / s.total} label={`${FUNNEL_TEXT[f.key]}: ${f.count} of ${s.total}`} />
-            </li>
-          ))}
-        </ul>
-      </Section>
+      <ToggleGroup type="single" variant="outline" size="sm" spacing={0} value={view} aria-label="View"
+        onValueChange={v => { if (v) setView(v) }} className="self-end">
+        <ToggleGroupItem value="overview" className="h-9 px-3">Overview</ToggleGroupItem>
+        <ToggleGroupItem value="flow" className="h-9 px-3">Flow</ToggleGroupItem>
+      </ToggleGroup>
 
-      <Section title="Applications per week" hint="Weeks start on Monday.">
-        <Weeks weeks={s.per_week.slice(-16)} />
-      </Section>
-
-      <Section title="Classifier score vs. outcome" hint="Does a higher Haiku score mean more replies?">
-        <RatesTable rows={s.by_band} first="Score" name={k => k === 'unranked' ? 'Not ranked' : k} />
-      </Section>
-
-      <Section title="By source">
-        <RatesTable rows={s.by_source} first="Source" name={k => SOURCE_SHORT[k] ?? k} />
-      </Section>
-
-      <Section title="By role type">
-        <RatesTable rows={s.by_role} first="Role" name={k => ROLE_TEXT[k] ?? (k === 'unranked' ? 'Not ranked' : k)} />
-      </Section>
-
-      <Section title="Time to first response"
-        hint="Government: Careers@Gov, the public service Workday site, or an employer seen there.">
-        <Table>
-          <TableHeader>
-            <TableRow><TableHead>Employer</TableHead><TableHead className="text-right">Replies</TableHead>
-              <TableHead className="text-right">Median</TableHead></TableRow>
-          </TableHeader>
-          <TableBody>
-            {s.response_time.map(r => (
-              <TableRow key={r.key}>
-                <TableCell>{r.key === 'government' ? 'Government' : 'Private'}</TableCell>
-                <TableCell className="tabular text-right">{r.responses} of {r.applications}</TableCell>
-                <TableCell className="tabular text-right">{r.median_days == null ? '–' : `${r.median_days} d`}</TableCell>
-              </TableRow>
+      {view === 'flow' ? (
+        <Section title="Where your applications went"
+          hint="Left to right: each step reached, and where applications ended at that step.">
+          <Flow flow={s.flow} total={s.total} />
+        </Section>
+      ) : <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-2">
+        <Section title="Funnel">
+          <ul className="flex flex-col gap-2">
+            {s.funnel.map(f => (
+              <li key={f.key} className="flex flex-col gap-1">
+                <div className="flex items-baseline justify-between gap-2 text-sm">
+                  <span>{FUNNEL_TEXT[f.key] ?? f.key}</span>
+                  <span className="tabular text-muted-foreground">{f.count} · {pct(f.count / s.total)}</span>
+                </div>
+                <Bar value={f.count / s.total} label={`${FUNNEL_TEXT[f.key]}: ${f.count} of ${s.total}`} />
+              </li>
             ))}
-          </TableBody>
-        </Table>
-      </Section>
+          </ul>
+        </Section>
+
+        <Section title="Applications per week" hint="Weeks start on Monday.">
+          <Weeks weeks={s.per_week.slice(-16)} />
+        </Section>
+
+        <Section title="Classifier score vs. outcome" hint="Does a higher Haiku score mean more replies?">
+          <RatesTable rows={s.by_band} first="Score" name={k => k === 'unranked' ? 'Not ranked' : k} />
+        </Section>
+
+        <Section title="By source">
+          <RatesTable rows={s.by_source} first="Source" name={k => SOURCE_SHORT[k] ?? k} />
+        </Section>
+
+        <Section title="By role type">
+          <RatesTable rows={s.by_role} first="Role" name={k => ROLE_TEXT[k] ?? (k === 'unranked' ? 'Not ranked' : k)} />
+        </Section>
+
+        <Section title="Time to first response"
+          hint="Government: Careers@Gov, the public service Workday site, or an employer seen there.">
+          <Table>
+            <TableHeader>
+              <TableRow><TableHead>Employer</TableHead><TableHead className="text-right">Replies</TableHead>
+                <TableHead className="text-right">Median</TableHead></TableRow>
+            </TableHeader>
+            <TableBody>
+              {s.response_time.map(r => (
+                <TableRow key={r.key}>
+                  <TableCell>{r.key === 'government' ? 'Government' : 'Private'}</TableCell>
+                  <TableCell className="tabular text-right">{r.responses} of {r.applications}</TableCell>
+                  <TableCell className="tabular text-right">{r.median_days == null ? '–' : `${r.median_days} d`}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Section>
+      </div>}
     </div>
   )
 }

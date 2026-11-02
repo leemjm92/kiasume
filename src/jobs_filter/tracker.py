@@ -144,6 +144,26 @@ def _responded(events: list[dict[str, Any]]) -> dict[str, Any] | None:
     return next((e for e in events if e["stage"] in RESPONSES), None)
 
 
+def _path(app: dict[str, Any]) -> list[str]:
+    """Applied, the steps reached in hiring order, then where it ended: "<end>@<last step>" so a
+    rejection after an interview and one straight after applying are separate nodes."""
+    steps = sorted({e["stage"] for e in app["events"]} & {"acknowledged", "assessment", "interview", "offer"},
+                   key=RANK.__getitem__)
+    ends = [e["stage"] for e in app["events"] if e["stage"] in ENDS]
+    end = ends[-1] if ends else "no_reply" if app["status"] == "no_reply" else "waiting"
+    path = ["applied", *steps]
+    return [*path, f"{end}@{path[-1]}"]
+
+
+def _flow(apps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    links: dict[tuple[str, str], int] = defaultdict(int)
+    for a in apps:
+        path = _path(a)
+        for src, dst in zip(path, path[1:]):
+            links[src, dst] += 1
+    return [{"source": src, "target": dst, "count": n} for (src, dst), n in links.items()]
+
+
 def is_government(app: dict[str, Any], agencies: set[str]) -> bool:
     return app["source"] in GOV_SOURCES or _norm(app["company"], _COMPANY_NOISE) in agencies
 
@@ -176,7 +196,7 @@ def _week(d: str) -> str:
 
 
 def analytics(cfg: dict[str, Any], store: Store, user: str, now: date | None = None) -> dict[str, Any]:
-    """The funnel, applications per week, and response / interview rates by score band, source and
+    """The funnel and the same applications as a flow (Sankey links), applications per week, and response / interview rates by score band, source and
     role type; time to first response for government vs private employers."""
     apps = [a for a in applications(cfg, store, user, now) if a["applied_on"]]
     funnel = [
@@ -207,7 +227,7 @@ def analytics(cfg: dict[str, Any], store: Store, user: str, now: date | None = N
     response_time = [{"key": k, "responses": len(v), "median_days": statistics.median(v) if v else None,
                       "applications": sum(1 for a in apps if is_government(a, agencies) == (k == "government"))}
                      for k, v in first.items()]
-    return {"total": len(apps), "funnel": funnel, "per_week": per_week, "by_band": bands,
+    return {"total": len(apps), "funnel": funnel, "flow": _flow(apps), "per_week": per_week, "by_band": bands,
             "by_source": _group(apps, lambda a: _FAMILY.get(a["source"], a["source"])),
             "by_role": _group(apps, lambda a: a["role_type"] or "unranked"),
             "response_time": response_time}
