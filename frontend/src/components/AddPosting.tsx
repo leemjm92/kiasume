@@ -47,7 +47,7 @@ export function AddPosting({ onOpen }: { onOpen: (id: string) => void }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm" variant="outline" className="h-9"><PlusIcon />Add posting</Button>
+        <Button size="lg" variant="outline"><PlusIcon />Add<span className="hidden sm:inline"> posting</span></Button>
       </DialogTrigger>
       <DialogContent className="max-h-[92dvh] overflow-auto sm:max-w-lg">
         <DialogHeader>

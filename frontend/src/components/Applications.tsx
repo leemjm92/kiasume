@@ -1,12 +1,13 @@
 // The Applications tab (/applications): everything you applied to, grouped by where it stands (no reply is
 // derived on the server), with one-tap next steps and the timeline per application. Built for the phone,
 // where most updates happen straight from an email: full-width rows, large buttons, dialogs that fit.
+// On desktop it mirrors the Jobs screen: the list on the left, the chosen application on the right.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BellIcon, ChevronDownIcon, ExternalLinkIcon, FileTextIcon, PencilIcon, PlusIcon, SendHorizontalIcon, TriangleAlertIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Analytics } from '@/components/Analytics'
-import { EmptyHint } from '@/components/kit'
-import { TopNav } from '@/components/TopNav'
+import { EmptyHint, Pane } from '@/components/kit'
+import { PageFrame } from '@/components/PageFrame'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -15,7 +16,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { useIsDesktop } from '@/hooks/use-media-query'
 import { api } from '@/lib/api'
+import type { Me } from '@/lib/auth'
 import { applyPath, navigate } from '@/lib/nav'
 import { toast } from '@/lib/toast'
 import { eventText, GROUPS, nextSteps, refreshApplications, shortDate, STAGE_TEXT, STAGE_TONE, stageText, today } from '@/lib/tracker'
@@ -26,14 +29,10 @@ const FINISHED = new Set(['accepted', 'declined', 'rejected', 'withdrawn'])
 const STAGES = Object.keys(STAGE_TEXT).filter(s => s !== 'no_reply') as Stage[]
 const TAB_KEY = 'jf-applications-tab'
 
-export function ApplicationsPage() {
+export function ApplicationsPage({ me }: { me: Me }) {
   const [tab, setTab] = useState(() => localStorage.getItem(TAB_KEY) ?? 'pipeline')
   return (
-    <div className="mx-auto flex min-h-full w-full min-w-0 max-w-4xl flex-col gap-4 px-4 pb-10 pt-4 sm:px-6">
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="sr-only">Applications</h1>
-        <TopNav />
-      </header>
+    <PageFrame me={me} title="Applications">
       <Tabs value={tab} onValueChange={v => { localStorage.setItem(TAB_KEY, v); setTab(v) }} className="gap-4">
         <TabsList className="w-full sm:w-fit">
           <TabsTrigger value="pipeline" className="flex-1 sm:flex-none">Pipeline</TabsTrigger>
@@ -42,12 +41,13 @@ export function ApplicationsPage() {
         <TabsContent value="pipeline"><Pipeline /></TabsContent>
         <TabsContent value="analytics"><Analytics /></TabsContent>
       </Tabs>
-    </div>
+    </PageFrame>
   )
 }
 
 function Pipeline() {
   const q = useQuery({ queryKey: ['applications'], queryFn: () => api<Application[]>('/api/applications') })
+  const isDesktop = useIsDesktop()
   const [open, setOpen] = useState<string | null>(null)
   if (q.error) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load your applications" description={String(q.error)} />
   if (!q.data) return <div className="flex flex-col gap-2">{[0, 1, 2].map(i => <Skeleton key={i} className="h-16" />)}</div>
@@ -56,7 +56,9 @@ function Pipeline() {
       description="Mark a posting Applied (or press q on it) and it shows up here, with what you sent." />
   }
   const due = q.data.filter(a => a.follow_up).length
-  return (
+  // Desktop: something is always shown on the right, the first application until you pick one.
+  const chosen = q.data.find(a => a.id === open) ?? (isDesktop ? q.data[0] : undefined)
+  const list = (
     <div className="flex flex-col gap-4">
       {due > 0 && (
         <p className="flex items-center gap-2 text-sm text-unsure-foreground dark:text-unsure">
@@ -67,10 +69,29 @@ function Pipeline() {
         const apps = q.data.filter(a => a.status === g)
         return apps.length > 0 && (
           <Group key={g} title={STAGE_TEXT[g]} count={apps.length} defaultOpen={!FINISHED.has(g)}>
-            {apps.map(a => <Row key={a.id} a={a} open={open === a.id} onToggle={() => setOpen(open === a.id ? null : a.id)} />)}
+            {apps.map(a => (
+              <Row key={a.id} a={a} open={a.id === chosen?.id} inline={!isDesktop}
+                onToggle={() => setOpen(isDesktop || open !== a.id ? a.id : null)} />
+            ))}
           </Group>
         )
       })}
+    </div>
+  )
+  if (!isDesktop) return list
+  return (
+    <div className="grid grid-cols-[minmax(0,380px)_minmax(0,1fr)] items-start gap-4 2xl:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
+      <div className="sticky top-4 max-h-[calc(100vh-2rem)] overflow-auto">{list}</div>
+      {chosen && (
+        <Pane title={<span className="flex flex-col gap-0.5 whitespace-normal">
+          <span className="text-base leading-snug">{chosen.title}</span>
+          <span className="text-xs font-normal text-muted-foreground">{chosen.company ?? '?'} · {SOURCE_SHORT[chosen.source] ?? chosen.source}</span>
+        </span>}
+          actions={<span className={cn('rounded-md px-1.5 py-0.5 text-[0.7rem]', STAGE_TONE[chosen.status] ?? 'bg-muted text-foreground')}>{stageText(chosen)}</span>}
+          className="sticky top-4">
+          <Body key={chosen.id} a={chosen} />
+        </Pane>
+      )}
     </div>
   )
 }
@@ -91,14 +112,13 @@ function Group({ title, count, defaultOpen, children }: { title: string; count: 
 
 type Editing = { mode: 'add'; stage: Stage } | { mode: 'edit'; event: AppEvent }
 
-function Row({ a, open, onToggle }: { a: Application; open: boolean; onToggle: () => void }) {
-  const [editing, setEditing] = useState<Editing | null>(null)
-  const steps = nextSteps(a)
+// inline (phones): the row opens in place. Otherwise the open row is highlighted and shown on the right.
+function Row({ a, open, inline, onToggle }: { a: Application; open: boolean; inline: boolean; onToggle: () => void }) {
   const since = a.days_since === 0 ? 'today' : `${a.days_since} d ago`
   return (
     <li className={cn('flex flex-col', a.follow_up && 'border-l-4 border-l-unsure')}>
-      <button type="button" onClick={onToggle} aria-expanded={open}
-        className="flex min-h-16 w-full items-start gap-3 px-4 py-3 text-left hover:bg-accent/50">
+      <button type="button" onClick={onToggle} aria-expanded={inline ? open : undefined} aria-current={!inline && open ? 'true' : undefined}
+        className={cn('flex min-h-16 w-full items-start gap-3 px-4 py-3 text-left', !inline && open ? 'bg-accent' : 'hover:bg-accent/50')}>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium leading-snug">{a.title}</span>
           <span className="block truncate text-xs text-muted-foreground">
@@ -118,45 +138,52 @@ function Row({ a, open, onToggle }: { a: Application; open: boolean; onToggle: (
         </span>
       </button>
 
-      {open && (
-        <div className="flex flex-col gap-3 border-t bg-muted/30 px-4 py-3">
-          {steps.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs text-muted-foreground">Log what happened</span>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {steps.map(s => (
-                  <Button key={s} variant="outline" className="h-11 justify-start bg-background sm:h-9"
-                    onClick={() => setEditing({ mode: 'add', stage: s })}>
-                    <PlusIcon />{s === 'interview' && a.events.some(e => e.stage === 'interview') ? 'Next interview' : STAGE_TEXT[s]}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          )}
-          <ol className="flex flex-col">
-            {[...a.events].reverse().map(e => (
-              <li key={e.id} className="flex items-start gap-3 border-l-2 py-1.5 pl-3">
-                <span className="tabular w-14 shrink-0 text-xs text-muted-foreground">{shortDate(e.on_date)}</span>
-                <span className="min-w-0 flex-1 text-sm">
-                  {eventText(e)}
-                  {e.note && <span className="block text-xs text-muted-foreground">{e.note}</span>}
-                </span>
-                <Button size="icon" variant="ghost" aria-label={`Edit ${eventText(e)}`} className="-my-1 size-9"
-                  onClick={() => setEditing({ mode: 'edit', event: e })}><PencilIcon /></Button>
-              </li>
+      {inline && open && <div className="border-t bg-muted/30 px-4 py-3"><Body a={a} /></div>}
+    </li>
+  )
+}
+
+// Next steps, the timeline (each event editable) and links: inside the row on phones, the right pane on desktop.
+function Body({ a }: { a: Application }) {
+  const [editing, setEditing] = useState<Editing | null>(null)
+  const steps = nextSteps(a)
+  return (
+    <div className="flex flex-col gap-3">
+      {steps.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs text-muted-foreground">Log what happened</span>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {steps.map(s => (
+              <Button key={s} variant="outline" className="h-11 justify-start bg-background sm:h-9"
+                onClick={() => setEditing({ mode: 'add', stage: s })}>
+                <PlusIcon />{s === 'interview' && a.events.some(e => e.stage === 'interview') ? 'Next interview' : STAGE_TEXT[s]}
+              </Button>
             ))}
-          </ol>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            <a href={applyPath(a.id)} onClick={ev => { ev.preventDefault(); navigate(applyPath(a.id)) }}
-              className="inline-flex min-h-9 items-center gap-1 text-sure hover:underline"><FileTextIcon className="size-4" />Application page</a>
-            {a.url && <a href={a.url} target="_blank" rel="noreferrer"
-              className="inline-flex min-h-9 items-center gap-1 text-sure hover:underline"><ExternalLinkIcon className="size-4" />Posting</a>}
-            {a.closes && <span className="inline-flex min-h-9 items-center text-xs text-muted-foreground">Closes {shortDate(a.closes)}</span>}
           </div>
         </div>
       )}
+      <ol className="flex flex-col">
+        {[...a.events].reverse().map(e => (
+          <li key={e.id} className="flex items-start gap-3 border-l-2 py-1.5 pl-3">
+            <span className="tabular w-14 shrink-0 text-xs text-muted-foreground">{shortDate(e.on_date)}</span>
+            <span className="min-w-0 flex-1 text-sm">
+              {eventText(e)}
+              {e.note && <span className="block text-xs text-muted-foreground">{e.note}</span>}
+            </span>
+            <Button size="icon" variant="ghost" aria-label={`Edit ${eventText(e)}`} className="-my-1 size-9"
+              onClick={() => setEditing({ mode: 'edit', event: e })}><PencilIcon /></Button>
+          </li>
+        ))}
+      </ol>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <a href={applyPath(a.id)} onClick={ev => { ev.preventDefault(); navigate(applyPath(a.id)) }}
+          className="inline-flex min-h-9 items-center gap-1 text-sure hover:underline"><FileTextIcon className="size-4" />Application page</a>
+        {a.url && <a href={a.url} target="_blank" rel="noreferrer"
+          className="inline-flex min-h-9 items-center gap-1 text-sure hover:underline"><ExternalLinkIcon className="size-4" />Posting</a>}
+        {a.closes && <span className="inline-flex min-h-9 items-center text-xs text-muted-foreground">Closes {shortDate(a.closes)}</span>}
+      </div>
       {editing && <EventDialog a={a} editing={editing} onClose={() => setEditing(null)} />}
-    </li>
+    </div>
   )
 }
 

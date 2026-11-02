@@ -1,27 +1,24 @@
 // Triage screen: queue on the left, posting on the right (full screen on phones), status and
 // Fetch / Rank on top. Keyboard on desktop: k down / j up, q/w/e/r/t mark, n note, o open the posting.
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { DownloadCloudIcon, FileUserIcon, InboxIcon, LogOutIcon, MoonIcon, SettingsIcon, SparklesIcon, SunIcon, TriangleAlertIcon, UserRoundIcon, XIcon } from 'lucide-react'
+import { DownloadCloudIcon, FileUserIcon, InboxIcon, SparklesIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { AddPosting } from '@/components/AddPosting'
 import { AppliedDialog } from '@/components/AppliedDialog'
 import { Detail } from '@/components/Detail'
 import { FilterBar } from '@/components/FilterBar'
 import { EmptyHint, JobProgress, Pane } from '@/components/kit'
+import { PageFrame } from '@/components/PageFrame'
 import { Queue } from '@/components/Queue'
 import { ResumeEditor } from '@/components/ResumeEditor'
 import { StatusBar } from '@/components/StatusBar'
-import { TopNav } from '@/components/TopNav'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIsDesktop } from '@/hooks/use-media-query'
-import { useTheme } from '@/hooks/use-theme'
 import { api } from '@/lib/api'
-import { logout, type Me } from '@/lib/auth'
-import { navigate } from '@/lib/nav'
+import type { Me } from '@/lib/auth'
 import { useJob } from '@/lib/jobs'
 import { mark, NOTE_ID } from '@/lib/mark'
 import { toast } from '@/lib/toast'
@@ -39,7 +36,6 @@ type Progress = { type: string; source?: string; title?: string; fit?: string; s
 export default function App({ me }: { me: Me }) {
   const qc = useQueryClient()
   const isDesktop = useIsDesktop()
-  const { theme, toggle } = useTheme()
   const [filters, setFilters] = useState<Filters>(loadFilters)
   const [selected, setSelected] = useState<string | null>(() => sessionStorage.getItem('jf-selected'))
   useEffect(() => { if (selected) sessionStorage.setItem('jf-selected', selected) }, [selected])
@@ -114,40 +110,18 @@ export default function App({ me }: { me: Me }) {
     : last?.source ? `${SOURCE_SHORT[last.source] ?? last.source}${last.added != null ? ` · ${last.added} new` : ''}` : ''
 
   return (
-    <div className="mx-auto flex min-h-full w-full min-w-0 max-w-7xl flex-col gap-4 px-4 pb-6 pt-4 sm:px-6">
-      {/* Phones: Jobs + theme/profile on the first row, the three actions sharing the second. */}
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="sr-only">Jobs</h1>
-        <TopNav />
-        <div className="order-last grid w-full grid-cols-3 gap-2 sm:order-none sm:ml-auto sm:flex sm:w-auto">
-          <BusyButton busy={fetchBusy} cli={s?.fetch.where === 'cli'} what="A fetch"
-            onClick={() => fetchJob.start('/api/fetch', {}).catch(() => {})}>
-            <DownloadCloudIcon />Fetch
-          </BusyButton>
-          <BusyButton busy={rankBusy} cli={s?.classify.where === 'cli'} what="Ranking" disabled={!s?.pending}
-            onClick={() => rankJob.start('/api/rank', {}).catch(() => {})}>
-            <SparklesIcon />Rank{s?.pending ? <span className="tabular"> {s.pending}</span> : null}
-          </BusyButton>
-          <Button variant="outline" size="lg" onClick={() => setResumeOpen(true)}><FileUserIcon />Resume</Button>
-        </div>
-        <div className="ml-auto flex items-center gap-1 sm:ml-0">
-          <Button variant="ghost" size="icon-lg" onClick={toggle} aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'}>
-            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-lg" aria-label={`Signed in as ${me.name}`}><UserRoundIcon /></Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuLabel>{me.name}</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => navigate('/settings')}><SettingsIcon />Settings</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void logout(qc)}><LogOutIcon />Switch profile</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </header>
-
+    <PageFrame me={me} title="Jobs" actions={<>
+      <BusyButton busy={fetchBusy} cli={s?.fetch.where === 'cli'} what="A fetch"
+        onClick={() => fetchJob.start('/api/fetch', {}).catch(() => {})}>
+        <DownloadCloudIcon />Fetch
+      </BusyButton>
+      <BusyButton busy={rankBusy} cli={s?.classify.where === 'cli'} what="Ranking" disabled={!s?.pending}
+        onClick={() => rankJob.start('/api/rank', {}).catch(() => {})}>
+        <SparklesIcon />Rank{s?.pending ? <span className="tabular"> {s.pending}</span> : null}
+      </BusyButton>
+      <Button variant="outline" size="lg" onClick={() => setResumeOpen(true)}><FileUserIcon />Resume</Button>
+      <AddPosting onOpen={id => { if (isDesktop) setAdded(id); else { setSelected(id); setSheetOpen(true) } }} />
+    </>}>
       <div className="flex min-h-5 flex-col gap-1">
         {fetchJob.running && <JobProgress job={fetchJob} label={<>Fetching {progressText}</>} onStop={() => void fetchJob.cancel()} />}
         {rankJob.running && <JobProgress job={rankJob} label={<>Ranking {progressText}</>} onStop={() => void rankJob.cancel()} />}
@@ -157,9 +131,8 @@ export default function App({ me }: { me: Me }) {
       <FilterBar f={filters} onChange={setFilters} defaults={DEFAULT_FILTERS} facets={facets.data} />
 
       {/* minmax(0, …) keeps truncated text from widening the column past a phone screen. */}
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
         <Pane title={<span className="tabular">{items.length} postings</span>} bodyClassName="p-0"
-          actions={<AddPosting onOpen={id => { if (isDesktop) setAdded(id); else { setSelected(id); setSheetOpen(true) } }} />}
           className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)]" >
           <div className="lg:max-h-[calc(100vh-6rem)] lg:overflow-auto">
             {list.error ? <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load postings" description={String(list.error)} />
@@ -213,7 +186,7 @@ export default function App({ me }: { me: Me }) {
           {selected && <Detail key={selected} id={selected} onMarked={afterMark} sticky />}
         </PhoneSheet>
       )}
-    </div>
+    </PageFrame>
   )
 }
 

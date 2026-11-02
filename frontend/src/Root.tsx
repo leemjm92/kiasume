@@ -22,7 +22,7 @@ export function Root() {
   if (me.data === null) return <Home />
   if (!me.data.onboarded) return <Onboarding me={me.data} />
   if (path === '/settings') return <SettingsPage me={me.data} />
-  if (path === '/applications') return <ApplicationsPage />
+  if (path === '/applications') return <ApplicationsPage me={me.data} />
   const id = applyId(path)
-  return id ? <ApplicationPage key={id} id={id} /> : <App me={me.data} />
+  return id ? <ApplicationPage key={id} id={id} me={me.data} /> : <App me={me.data} />
 }

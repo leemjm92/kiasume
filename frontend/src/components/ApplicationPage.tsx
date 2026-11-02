@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ExtraInfo, FileEditor, SentFiles } from '@/components/ApplicationPanel'
 import { AppliedDialog } from '@/components/AppliedDialog'
 import { EmptyHint, JobProgress } from '@/components/kit'
+import { PageFrame } from '@/components/PageFrame'
 import { ResumeEditor } from '@/components/ResumeEditor'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -27,6 +28,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { usePersistedOpen } from '@/hooks/use-persisted-open'
 import { useIsDesktop } from '@/hooks/use-media-query'
 import { api } from '@/lib/api'
+import type { Me } from '@/lib/auth'
 import { useJob } from '@/lib/jobs'
 import { navigate } from '@/lib/nav'
 import { toast } from '@/lib/toast'
@@ -37,7 +39,7 @@ type Page = 'a4' | 'free'
 type Pick = { ref: string; quote: string; change: string | null; x: number; y: number; w: number }
 const enc = encodeURIComponent
 
-export function ApplicationPage({ id }: { id: string }) {
+export function ApplicationPage({ id, me }: { id: string; me: Me }) {
   const qc = useQueryClient()
   const posting = useQuery({ queryKey: ['posting', id], queryFn: () => api<PostingDetail>(`/api/posting?id=${enc(id)}`) })
   const review = useQuery({ queryKey: ['review', id], queryFn: () => api<Review>(`/api/application/review?id=${enc(id)}`) })
@@ -63,19 +65,19 @@ export function ApplicationPage({ id }: { id: string }) {
     if (item.type === 'revised' && item.reply) toast(item.reply, 'success')
   }, refresh)
 
-  if (posting.error) return <Shell><EmptyHint icon={TriangleAlertIcon} title="Couldn’t load this posting" description={String(posting.error)} /></Shell>
-  if (!posting.data || !review.data) return <Shell><Skeleton className="h-10 w-1/2" /><Skeleton className="h-[70vh]" /></Shell>
+  if (posting.error) return <Shell me={me}><EmptyHint icon={TriangleAlertIcon} title="Couldn’t load this posting" description={String(posting.error)} /></Shell>
+  if (!posting.data || !review.data) return <Shell me={me}><Skeleton className="h-10 w-1/2" /><Skeleton className="h-[70vh]" /></Shell>
   const d = posting.data, r = review.data
   const drafted = d.application.length > 0
   const busy = draft.running || revise.running
 
   return (
-    <Shell>
+    <Shell me={me}>
       {/* The title wants ~24rem: on narrow screens it takes its own row and the actions go below it. */}
       <header className="flex flex-wrap items-start gap-3">
         <Button variant="ghost" size="sm" onClick={() => navigate('/')}><ArrowLeftIcon />Jobs</Button>
         <div className="flex min-w-0 flex-1 basis-96 flex-col gap-0.5">
-          <h1 className="text-lg font-medium leading-snug">{d.title}</h1>
+          <h2 className="text-lg font-medium leading-snug">{d.title}</h2>
           <p className="text-sm text-muted-foreground">
             {[d.company, d.location].filter(Boolean).join(' · ')}
             {d.url && <>{' · '}<a href={d.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sure hover:underline">
@@ -129,8 +131,8 @@ export function ApplicationPage({ id }: { id: string }) {
   )
 }
 
-function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="mx-auto flex min-h-full w-full min-w-0 max-w-[1600px] flex-col gap-4 px-4 pb-10 pt-4 sm:px-6">{children}</div>
+function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
+  return <PageFrame me={me} title="Application">{children}</PageFrame>
 }
 
 type Mode = 'resume' | 'all'

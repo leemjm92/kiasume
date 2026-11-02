@@ -81,7 +81,7 @@ by hand instead (stop the agent first, it holds the port): `uv run jobs-filter u
 - Desktop keys: `k` down, `j` up; `q` applied (opens the [Applied dialog](#after-you-applied)),
   `w` interested, `e` considering, `r` not interested, `t` irrelevant (best to worst); `n` note,
   `o` open the posting. Marking moves on to the next posting.
-- Phone: tap a posting for a bottom sheet with large mark buttons, or swipe a row right
+- Phone: tap a posting for a full-screen view with large mark buttons, or swipe a row right
   (interested) / left (not interested).
 - **Filters**, each labelled: fit (the ⓘ explains Strong / Maybe / Weak / No), **role type** (any
   number of them), **employer** (government: Careers@Gov, the public service Workday site, or an
@@ -92,7 +92,7 @@ by hand instead (stop the agent first, it holds the port): `uv run jobs-filter u
   week**. Rows show "Closes in N d" from two weeks out (amber inside a week), else "New" for a
   posting from the last 7 days. Closing dates come from Careers@Gov, MyCareersFuture (older MCF
   postings get theirs the next time a fetch lists them) and postings added by hand.
-- **Add posting** (above the list) takes a job you found elsewhere: paste the link, the posting's
+- **Add posting** (top row) takes a job you found elsewhere: paste the link, the posting's
   text, or both. The link is fetched once through the same polite client as the sources (robots.txt
   and rate limits apply, so a LinkedIn job page, which its robots.txt disallows, or any page behind a
   login asks for the text instead); the page's schema.org JobPosting is used when it has one. Claude

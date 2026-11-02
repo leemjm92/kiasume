@@ -1,8 +1,9 @@
 // Your profile (what the ranking reads), what you search for, your password; for the admin also
 // the list of profiles and one-time setup links for new ones.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftIcon, CopyIcon, LinkIcon, SaveIcon } from 'lucide-react'
+import { CopyIcon, LinkIcon, SaveIcon } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
+import { PageFrame } from '@/components/PageFrame'
 import { SearchFields, type SearchSettings } from '@/components/SearchSetup'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -11,7 +12,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { api, errorMessage } from '@/lib/api'
 import type { Me } from '@/lib/auth'
-import { navigate } from '@/lib/nav'
 import { toast } from '@/lib/toast'
 
 type Settings = SearchSettings & {
@@ -22,18 +22,18 @@ type Settings = SearchSettings & {
 export function SettingsPage({ me }: { me: Me }) {
   const q = useQuery({ queryKey: ['settings'], queryFn: () => api<Settings>('/api/me/settings') })
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-4xl flex-col gap-6 px-4 pb-10 pt-4 sm:px-6">
-      <header className="flex items-center gap-3">
-        <Button variant="ghost" size="sm" onClick={() => navigate('/')}><ArrowLeftIcon />Jobs</Button>
-        <h1 className="text-lg font-medium">Settings · {me.name}</h1>
-      </header>
-      {!q.data ? <Skeleton className="h-96" /> : <>
-        <ProfileSection key={q.data.profile} text={q.data.profile} />
-        {q.data.is_admin ? <ConfigSearch c={q.data.config!} /> : <SearchSection key={JSON.stringify(q.data.queries)} s={q.data} />}
-        {!me.is_admin && <PasswordSection />}
-        {me.is_admin && <UsersSection />}
-      </>}
-    </div>
+    <PageFrame me={me} title="Settings">
+      {/* Forms read best narrow: the frame (and its header) stays full width, the sections don't. */}
+      <div className="flex w-full max-w-4xl flex-col gap-6">
+        <h2 className="text-lg font-medium">Settings · {me.name}</h2>
+        {!q.data ? <Skeleton className="h-96" /> : <>
+          <ProfileSection key={q.data.profile} text={q.data.profile} />
+          {q.data.is_admin ? <ConfigSearch c={q.data.config!} /> : <SearchSection key={JSON.stringify(q.data.queries)} s={q.data} />}
+          {!me.is_admin && <PasswordSection />}
+          {me.is_admin && <UsersSection />}
+        </>}
+      </div>
+    </PageFrame>
   )
 }
 
