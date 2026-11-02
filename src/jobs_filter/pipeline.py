@@ -199,12 +199,14 @@ class ClassifyReport:
 
 def classify_pending(cfg: dict[str, Any], store: Store, user: str, limit: int | None = None,
                      workers: int | None = None, on_event: Emit | None = None,
-                     should_stop: Callable[[], bool] | None = None, **backend_overrides: Any) -> ClassifyReport:
-    """Rank the postings this user hasn't ranked yet against their profile. Raises LockBusy if
-    their ranking is already running."""
+                     should_stop: Callable[[], bool] | None = None, job_ids: list[str] | None = None,
+                     **backend_overrides: Any) -> ClassifyReport:
+    """Rank the postings this user hasn't ranked yet against their profile - or, with job_ids,
+    rank those again (a failed one keeps its old ranking). Raises LockBusy if their ranking is
+    already running."""
     with classify_lock(cfg, user):
         return _classify_pending(cfg, store, user, limit, workers, on_event or (lambda e: None),
-                                 should_stop or (lambda: False), **backend_overrides)
+                                 should_stop or (lambda: False), job_ids, **backend_overrides)
 
 
 def _ranking_setup(cfg: dict[str, Any], store: Store, user: str, backend: Backend | None = None,
@@ -234,10 +236,14 @@ def classify_one(cfg: dict[str, Any], store: Store, user: str, job_id: str, back
 
 
 def _classify_pending(cfg: dict[str, Any], store: Store, user: str, limit: int | None, workers: int | None,
-                      emit: Emit, should_stop: Callable[[], bool], **backend_overrides: Any) -> ClassifyReport:
+                      emit: Emit, should_stop: Callable[[], bool], job_ids: list[str] | None,
+                      **backend_overrides: Any) -> ClassifyReport:
     ccfg = cfg.get("classifier", {})
     backend, system, phash = _ranking_setup(cfg, store, user, **backend_overrides)
-    rows = store.pending(user, users.visible_to(cfg, store.user(user)), limit)
+    if job_ids is not None:
+        rows = [r for r in (store.get(i, user) for i in job_ids) if r is not None][:limit]
+    else:
+        rows = store.pending(user, users.visible_to(cfg, store.user(user)), limit)
     rep = ClassifyReport()
     workers = workers or ccfg.get("workers", 4)
     log.info("classifying %d postings with %s/%s (%d workers)", len(rows), backend.name, backend.model, workers)

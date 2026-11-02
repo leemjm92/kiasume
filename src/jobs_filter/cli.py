@@ -8,7 +8,7 @@ from datetime import date
 from pathlib import Path
 
 from .config import build_client, load_config, resolve
-from . import users
+from . import tracker, users
 from .locks import LockBusy
 from .pipeline import classify_pending, collect, refilter
 from .report import render
@@ -45,8 +45,16 @@ def cmd_fetch(args: argparse.Namespace, cfg: dict) -> int:
 
 def cmd_classify(args: argparse.Namespace, cfg: dict) -> int:
     store = _store(cfg)
+    user = _user(args, cfg)
+    job_ids = None
+    if args.rerank:
+        # Postings already ranked, again (after a profile change), as the Employer filter splits them.
+        agencies = store.agency_companies()
+        job_ids = [r["id"] for r in store.list_postings(user, limit=100_000)
+                   if args.rerank == "all" or tracker.is_government(r, agencies) == (args.rerank == "government")]
+        print(f"re-ranking {len(job_ids[:args.limit] if args.limit else job_ids)} {args.rerank} postings")
     try:
-        rep = classify_pending(cfg, store, _user(args, cfg), limit=args.limit, workers=args.workers,
+        rep = classify_pending(cfg, store, user, limit=args.limit, workers=args.workers, job_ids=job_ids,
                                backend=args.backend, model=args.model, effort=args.effort)
     except LockBusy as e:
         print(e)
@@ -298,6 +306,8 @@ def main(argv: list[str] | None = None) -> int:
 
     sp = sub.add_parser("classify", help="rate pending postings with Claude")
     add_classify_args(sp)
+    sp.add_argument("--rerank", choices=["government", "private", "all"],
+                    help="rank already-ranked postings again (e.g. after editing your profile)")
     sp.set_defaults(fn=cmd_classify)
 
     sp = sub.add_parser("report", help="write the markdown digest")
