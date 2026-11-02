@@ -289,6 +289,13 @@ def test_draft_prompt_includes_additional_info_as_a_source(env):
     notes = (out / "notes.md").read_text()
     assert "`40`" not in notes and "`73%`" in notes  # 40 is backed by the user's text, 73% by nothing
 
+    # The user's writing style notes go into every draft's prompt and back its numbers too.
+    assert "<writing_style>" not in calls[1]
+    (Path(cfg["user"]["dir"]) / applications.STYLE).write_text("Sign as Alex Tan. Cut costs by 73%.")
+    out = applications.draft_application(cfg, store, "mcf:0", call=fake_call)
+    assert "<writing_style>" in calls[2] and "Sign as Alex Tan" in calls[2]
+    assert "`73%`" not in (out / "notes.md").read_text()
+
 
 def test_ui_launchd_job_starts_at_login_and_stays_up():
     import plistlib

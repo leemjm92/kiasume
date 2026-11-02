@@ -147,7 +147,10 @@ writes to `data/users/<you>/applications/<id>/`:
 
 - proposed **resume changes** for this posting (reworded lines, new lines, fields, items or sections
   hidden / shown, section order), each with a reason; stretches are flagged;
-- `cover-letter.md`: 250-300 words, forward-looking, no clichés or em-dashes;
+- `cover-letter.md`: 250-350 words. The role first; one project in depth (what it was, how it was
+  measured); a bridge to this employer and bullets on where the rest of your work applies; a
+  two-sentence close around a question. Short sentences without comma chains, no praise for the
+  employer, no clichés or em-dashes;
 - `notes.md`: requirements vs. your evidence, honest gaps, things to confirm, and any number in
   the drafts that appears nowhere in your resume, profile, additional information or the posting.
 
@@ -167,8 +170,13 @@ If the session is gone, a new one starts with the posting and your current resum
 project, why this company, availability), saved to `additional-info.md` and used by the next draft
 or revision; facts in it count like your resume.
 
-The model only sees your resume, `profile.md`, that additional information and the posting, and is
-told never to invent experience. Still, review everything before sending. Redrafting starts a new
+**Your writing style** lives in `data/users/<you>/writing-style.md`: how to describe your work
+(scope, your share of team projects, terms you prefer), wording you like and letters you were
+happy with. Every draft's prompt includes it, ahead of the defaults above; facts in it count like
+your resume. Edit it as you learn what works.
+
+The model only sees your resume, `profile.md`, your writing style, that additional information and
+the posting, and is told never to invent experience. Still, review everything before sending. Redrafting starts a new
 session and keeps the previous files as `.bak` copies.
 
 **Discard draft** (next to Redraft) starts over. **Reset resume only** moves the posting's resume copy,
