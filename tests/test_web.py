@@ -1,4 +1,5 @@
 import copy
+import datetime
 import json
 import time
 from pathlib import Path
@@ -93,6 +94,43 @@ def login(cfg, client, uid, password="correct horse"):
     store.set_password_hash(uid, users.hash_password(password))
     store.close()
     assert client.post("/api/auth/login", json={"id": uid, "password": password}).status_code == 200
+
+
+def test_postings_sort_by_closing_date_and_newest(env):
+    cfg, client = env
+    store = Store(Path(cfg["run"]["db_path"]))
+    soon = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+    later = (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
+    past = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+    for jid, closes, posted in [("mcf:0", later, "2026-01-01"), ("greenhouse:1", soon, None), ("mcf:2", past, "2020-01-01")]:
+        store.db.execute("UPDATE jobs SET meta = json_set(COALESCE(meta, '{}'), '$.closes', ?), posted_at = ? WHERE id = ?",
+                         (closes, posted, jid))
+    store.db.commit()
+    store.touch("mcf:0", closes="2099-01-01")  # a listing never overwrites a stored closing date
+    store.close()
+    rows = client.get("/api/postings?sort=closing").json()
+    assert [(r["id"], r["closes"]) for r in rows] == [("greenhouse:1", soon), ("mcf:0", later), ("mcf:2", past)]
+    # Newest: posted date, else first seen (today for the Greenhouse one).
+    assert [r["id"] for r in client.get("/api/postings?sort=newest").json()] == ["greenhouse:1", "mcf:0", "mcf:2"]
+    assert [r["id"] for r in client.get("/api/postings?days=7").json()] == ["greenhouse:1"]
+
+
+def test_postings_by_role_type_and_government_employer(env):
+    cfg, client = env
+    store = Store(Path(cfg["run"]["db_path"]))
+    store.save_classification("greenhouse:1", "claude-cli", "haiku", {**RESULT, "fit": "maybe", "score": 60,
+                                                                       "role_type": "data"}, "h", "admin")
+    gov = Job(source="careers_gov", native_id="9", url="https://x/9", title="Data Scientist", company="Acme")
+    store.insert(gov, "new")  # Acme now counts as a government employer, on every source
+    store.db.execute("UPDATE jobs SET company = 'Stripe' WHERE id = 'greenhouse:1'")
+    store.db.commit()
+    store.close()
+    assert [r["id"] for r in client.get("/api/postings?role=data").json()] == ["greenhouse:1"]
+    roles = {r["role_type"] for r in client.get("/api/postings?role=data," + RESULT["role_type"]).json()}
+    assert roles == {"data", RESULT["role_type"]}
+    assert [r["id"] for r in client.get("/api/postings?employer=private").json()] == ["greenhouse:1"]
+    assert [r["id"] for r in client.get("/api/postings?employer=government").json()] == ["mcf:0", "mcf:2"]
+    assert client.get("/api/facets").json()["role"]["data"] == 1
 
 
 def test_postings_sorted_and_filtered(env):

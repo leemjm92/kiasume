@@ -476,15 +476,23 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
 
     @app.get("/api/postings")
     def postings(fit: str = "", source: str = "", remote: str = "", label: str = "", unmarked: bool = False,
-                 q: str = "", m: Me = Depends(me), s: Store = Depends(store)) -> list[dict[str, Any]]:
+                 q: str = "", sort: Literal["score", "closing", "newest"] = "score", days: int = 0, role: str = "",
+                 employer: Literal["", "government", "private"] = "",
+                 m: Me = Depends(me), s: Store = Depends(store)) -> list[dict[str, Any]]:
         split = lambda v: [x for x in v.split(",") if x]  # noqa: E731
+        since = (tracker.today() - datetime.timedelta(days=days)).isoformat() if days > 0 else None
+        agencies = s.agency_companies() if employer else set()
         out = []
-        for r in s.list_postings(m.id, split(fit), split(source), split(remote), unmarked, split(label), q or None):
+        for r in s.list_postings(m.id, split(fit), split(source), split(remote), unmarked, split(label), q or None,
+                                 sort, since, split(role)):
+            # Government: a public-service source, or an employer seen there (GovTech on MCF, HTX on LinkedIn).
+            if employer and tracker.is_government(r, agencies) != (employer == "government"):
+                continue
             p = json.loads(r["payload"])
             out.append({
                 "id": r["id"], "source": r["source"], "url": r["url"], "title": r["title"], "company": r["company"],
                 "location": r["location"], "posted_at": r["posted_at"], "first_seen": r["first_seen"],
-                "salary": _salary(r), "fit": r["fit"], "score": r["score"], "role_type": p.get("role_type"),
+                "closes": r["closes"], "salary": _salary(r), "fit": r["fit"], "score": r["score"], "role_type": p.get("role_type"),
                 "remote": p.get("remote_eligibility"), "summary": p.get("summary"),
                 "label": r["user_label"], "note": r["user_note"],
             })

@@ -26,10 +26,10 @@ import { useJob } from '@/lib/jobs'
 import { mark, NOTE_ID } from '@/lib/mark'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
-import { LABELS, postingsQuery, SOURCE_SHORT, type Filters, type Posting, type Status } from '@/lib/types'
+import { LABELS, postingsQuery, SOURCE_SHORT, type Facets, type Filters, type Posting, type Status } from '@/lib/types'
 
 const FILTER_KEY = 'jf-filters'
-const DEFAULT_FILTERS: Filters = { fit: ['strong', 'maybe'], source: 'all', remote: 'all', view: 'unmarked', q: '' }
+const DEFAULT_FILTERS: Filters = { fit: ['strong', 'maybe'], roles: [], employer: 'all', source: 'all', remote: 'all', view: 'unmarked', q: '', sort: 'score', days: 'any' }
 const loadFilters = (): Filters => {
   try { return { ...DEFAULT_FILTERS, ...JSON.parse(localStorage.getItem(FILTER_KEY) ?? '{}') } } catch { return DEFAULT_FILTERS }
 }
@@ -52,7 +52,7 @@ export default function App({ me }: { me: Me }) {
 
   const status = useQuery({ queryKey: ['status'], queryFn: () => api<Status>('/api/status', undefined, { quiet: true }),
     refetchInterval: 15000, staleTime: 5000 })
-  const facets = useQuery({ queryKey: ['facets'], queryFn: () => api<{ fit: Record<string, number> }>('/api/facets') })
+  const facets = useQuery({ queryKey: ['facets'], queryFn: () => api<Facets>('/api/facets') })
   const list = useQuery({ queryKey: ['postings', filters], queryFn: () => api<Posting[]>(postingsQuery(filters)),
     placeholderData: keepPreviousData })
   const items = useMemo(() => list.data ?? [], [list.data])
@@ -154,7 +154,7 @@ export default function App({ me }: { me: Me }) {
         <StatusBar s={s} />
       </div>
 
-      <FilterBar f={filters} onChange={setFilters} counts={facets.data?.fit} />
+      <FilterBar f={filters} onChange={setFilters} defaults={DEFAULT_FILTERS} facets={facets.data} />
 
       {/* minmax(0, …) keeps truncated text from widening the column past a phone screen. */}
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">

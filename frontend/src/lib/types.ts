@@ -6,7 +6,7 @@ export type Remote = 'not_remote' | 'eligible' | 'not_eligible' | 'unclear'
 
 export type Posting = {
   id: string; source: string; url: string; title: string; company: string | null; location: string | null
-  posted_at: string | null; first_seen: string; salary: string | null; fit: Fit; score: number
+  posted_at: string | null; first_seen: string; closes: string | null; salary: string | null; fit: Fit; score: number
   role_type: string | null; remote: Remote | null; summary: string | null; label: Label | null; note: string | null
 }
 
@@ -59,7 +59,10 @@ export type Status = {
   fetch: Busy; classify: Busy
 }
 
-export type Filters = { fit: Fit[]; source: string; remote: string; view: string; q: string }
+export type Filters = {
+  fit: Fit[]; roles: string[]; employer: string; source: string; remote: string; view: string; q: string; sort: string; days: string
+}
+export type Facets = { fit: Record<string, number>; role: Record<string, number> }
 
 export const FIT_LABEL: Record<Fit, string> = { strong: 'Strong', maybe: 'Maybe', weak: 'Weak', no: 'No' }
 export const FIT_TONE: Record<Fit, string> = {
@@ -78,7 +81,7 @@ export const LABELS: { value: Label; text: string; key: string }[] = [
 export const LABEL_TEXT: Record<Label, string> = Object.fromEntries(LABELS.map(l => [l.value, l.text])) as Record<Label, string>
 
 export const SOURCES = [
-  { value: 'all', text: 'All sources' }, { value: 'mcf', text: 'MyCareersFuture' },
+  { value: 'all', text: 'All' }, { value: 'mcf', text: 'MyCareersFuture' },
   { value: 'careers_gov', text: 'Careers@Gov' }, { value: 'workday', text: 'Public Service (Workday)' },
   { value: 'ats', text: 'Company boards' }, { value: 'linkedin', text: 'LinkedIn' }, { value: 'manual', text: 'Added by hand' },
 ]
@@ -87,7 +90,7 @@ export const SOURCE_SHORT: Record<string, string> = {
   manual: 'Added by hand', ats: 'Company boards',
 }
 export const REMOTE = [
-  { value: 'all', text: 'Any work mode' }, { value: 'not_remote', text: 'Onsite / hybrid' },
+  { value: 'all', text: 'Any' }, { value: 'not_remote', text: 'Onsite / hybrid' },
   { value: 'eligible', text: 'Remote, eligible' }, { value: 'unclear', text: 'Remote, unclear' },
   { value: 'not_eligible', text: 'Remote, not eligible' },
 ]
@@ -95,6 +98,13 @@ export const VIEWS = [
   { value: 'unmarked', text: 'To triage' }, { value: 'all', text: 'Everything' },
   { value: 'applied', text: 'Applied' }, { value: 'interested', text: 'Interested' },
   { value: 'considering', text: 'Considering' }, { value: 'not_interested', text: 'Not interested' }, { value: 'irrelevant', text: 'Irrelevant' },
+]
+export const SORTS = [
+  { value: 'score', text: 'Best match' }, { value: 'closing', text: 'Closing soon' }, { value: 'newest', text: 'Newest' },
+]
+export const POSTED = [{ value: 'any', text: 'Any time' }, { value: '7', text: 'Past week' }]
+export const EMPLOYERS = [
+  { value: 'all', text: 'Any' }, { value: 'government', text: 'Government' }, { value: 'private', text: 'Private' },
 ]
 export const ROLE_TEXT: Record<string, string> = {
   ai_engineering: 'AI engineering', internal_tooling_platform: 'Internal tooling', software_engineering: 'Software',
@@ -105,12 +115,23 @@ export const ROLE_TEXT: Record<string, string> = {
 export function postingsQuery(f: Filters) {
   const p = new URLSearchParams()
   if (f.fit.length) p.set('fit', f.fit.join(','))
+  if (f.roles.length) p.set('role', f.roles.join(','))
+  if (f.employer !== 'all') p.set('employer', f.employer)
   if (f.source !== 'all') p.set('source', f.source)
   if (f.remote !== 'all') p.set('remote', f.remote)
   if (f.view === 'unmarked') p.set('unmarked', '1')
   else if (f.view !== 'all') p.set('label', f.view)
   if (f.q.trim()) p.set('q', f.q.trim())
+  if (f.sort !== 'score') p.set('sort', f.sort)
+  if (f.days !== 'any') p.set('days', f.days)
   return `/api/postings?${p}`
+}
+
+// Whole days from today (local) to an ISO date: 0 today, negative in the past.
+export const daysUntil = (iso: string) => {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number)
+  const today = new Date()
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000)
 }
 
 export const ago = (iso: string | null | undefined) => {

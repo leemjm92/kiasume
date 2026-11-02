@@ -166,8 +166,13 @@ class Store:
     def exists(self, job_id: str) -> bool:
         return self.db.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone() is not None
 
-    def touch(self, job_id: str) -> None:
+    def touch(self, job_id: str, closes: str | None = None) -> None:
+        """Seen again in a listing. A closing date the listing now carries fills in one the stored
+        posting lacks (MCF postings fetched before closing dates were recorded)."""
         self.db.execute("UPDATE jobs SET last_seen = ? WHERE id = ?", (now_iso(), job_id))
+        if closes:
+            self.db.execute("UPDATE jobs SET meta = json_set(COALESCE(meta, '{}'), '$.closes', ?) "
+                            "WHERE id = ? AND json_extract(meta, '$.closes') IS NULL", (closes, job_id))
         self.db.commit()
 
     def find_duplicate(self, job: Job) -> str | None:
@@ -462,7 +467,10 @@ class Store:
 
     def list_postings(self, user: str, fits: list[str] | None = None, sources: list[str] | None = None,
                       remote: list[str] | None = None, unmarked: bool = False, labels: list[str] | None = None,
-                      query: str | None = None, limit: int = 2000) -> list[sqlite3.Row]:
+                      query: str | None = None, sort: str = "score", posted_since: str | None = None,
+                      roles: list[str] | None = None, limit: int = 2000) -> list[sqlite3.Row]:
+        """sort: "score" (best match first), "closing" (soonest closing date first; already closed
+        and no date go last) or "newest" (posted, else first seen). posted_since: an ISO date."""
         where, args = [], [user, user]
         if fits:
             where.append(f"c.fit IN ({','.join('?' * len(fits))})")
@@ -484,14 +492,26 @@ class Store:
         if query:
             where.append("(j.title LIKE ? OR j.company LIKE ?)")
             args += [f"%{query}%", f"%{query}%"]
+        if roles:  # verdicts without a role type count as "other"
+            where.append(f"COALESCE(json_extract(c.payload, '$.role_type'), 'other') "
+                         f"IN ({','.join('?' * len(roles))})")
+            args += roles
+        if posted_since:
+            where.append("COALESCE(j.posted_at, j.first_seen) >= ?")
+            args.append(posted_since)
         sql = ("SELECT j.id, j.source, j.url, j.title, j.company, j.location, j.posted_at, j.salary_min, "
-               "j.salary_max, j.salary_period, m.label AS user_label, m.note AS user_note, m.at AS user_label_at, "
+               "j.salary_max, j.salary_period, json_extract(j.meta, '$.closes') AS closes, m.label AS user_label, m.note AS user_note, m.at AS user_label_at, "
                "j.first_seen, c.fit, c.score, c.payload, c.model, c.classified_at "
                "FROM jobs j JOIN rankings c ON c.job_id = j.id AND c.user_id = ? "
                "LEFT JOIN marks m ON m.job_id = j.id AND m.user_id = ?")
         if where:
             sql += " WHERE " + " AND ".join(where)
-        sql += " ORDER BY c.score DESC, j.first_seen DESC LIMIT ?"
+        newest = "COALESCE(j.posted_at, j.first_seen) DESC"
+        order = {
+            "closing": "closes IS NULL OR closes < date('now', 'localtime'), closes, c.score DESC",
+            "newest": f"{newest}, c.score DESC",
+        }.get(sort, "c.score DESC, j.first_seen DESC")
+        sql += f" ORDER BY {order} LIMIT ?"
         return list(self.db.execute(sql, (*args, limit)))
 
     def facets(self, user: str) -> dict[str, dict[str, int]]:
@@ -499,6 +519,8 @@ class Store:
             return {str(r[0]): r[1] for r in self.db.execute(sql, (user,) * sql.count("?"))}
         return {
             "fit": group("SELECT fit, COUNT(*) FROM rankings WHERE user_id = ? GROUP BY fit"),
+            "role": group("SELECT COALESCE(json_extract(payload, '$.role_type'), 'other'), COUNT(*) "
+                          "FROM rankings WHERE user_id = ? GROUP BY 1"),
             "source": group("SELECT source, COUNT(*) FROM jobs j JOIN rankings c ON c.job_id = j.id "
                             "AND c.user_id = ? GROUP BY source"),
             "label": group("SELECT COALESCE(m.label, 'unmarked'), COUNT(*) FROM jobs j "

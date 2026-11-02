@@ -82,7 +82,7 @@ def _collect(cfg: dict[str, Any], store: Store, only: list[str] | None, emit: Em
                     rep.listed += 1
                     if store.exists(job.id):
                         rep.known += 1
-                        store.touch(job.id)
+                        store.touch(job.id, closes=job.meta.get("closes"))
                         continue
                     if reason := rules.reject_reason(job):
                         rep.filtered += 1

@@ -2,9 +2,30 @@
 // right = interested, left = not interested.
 import { useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
-import { FIT_TONE, LABEL_TEXT, SOURCE_SHORT, type Label, type Posting } from '@/lib/types'
+import { daysUntil, FIT_TONE, LABEL_TEXT, SOURCE_SHORT, type Label, type Posting } from '@/lib/types'
 
 const SWIPE_PX = 90
+const CLOSING_DAYS = 14  // show "Closes in N d" from this close; amber from a week
+const NEW_DAYS = 7
+
+// "Closes in 3 d" for postings closing soon, else "New" for ones posted this week.
+function When({ p }: { p: Posting }) {
+  const closes = p.closes ? daysUntil(p.closes) : null
+  if (closes != null && closes >= 0 && closes <= CLOSING_DAYS) {
+    return (
+      <span className={cn('tabular shrink-0 rounded-md px-1.5 py-0.5 text-[0.7rem]',
+        closes <= 7 ? 'bg-unsure/15 text-unsure-foreground dark:text-unsure' : 'bg-muted text-muted-foreground')}
+        title={`Closes ${p.closes}`}>
+        {closes === 0 ? 'Closes today' : `Closes in ${closes} d`}
+      </span>
+    )
+  }
+  const posted = p.posted_at ?? p.first_seen
+  if (-daysUntil(posted) < NEW_DAYS) {
+    return <span className="shrink-0 rounded-md bg-sure/10 px-1.5 py-0.5 text-[0.7rem] text-sure" title={`Posted ${posted.slice(0, 10)}`}>New</span>
+  }
+  return null
+}
 
 export function Queue({ items, selected, onSelect, onMark }: {
   items: Posting[]; selected: string | null; onSelect: (id: string) => void; onMark: (id: string, label: Label) => void
@@ -61,14 +82,17 @@ function Row({ p, active, onSelect, onMark }: {
             {p.company ?? '?'} · {SOURCE_SHORT[p.source] ?? p.source}{p.salary ? ` · ${p.salary}` : ''}
           </span>
         </span>
-        {p.label && (
-          <span className={cn('shrink-0 rounded-md px-1.5 py-0.5 text-[0.7rem]',
-            p.label === 'applied' ? 'bg-pass/15 text-pass' : p.label === 'interested' ? 'bg-sure/10 text-sure'
-              : p.label === 'considering' ? 'bg-unsure/15 text-unsure-foreground dark:text-unsure'
-                : 'bg-muted text-muted-foreground')}>
-            {LABEL_TEXT[p.label]}
-          </span>
-        )}
+        <span className="flex shrink-0 flex-col items-end gap-1">
+          <When p={p} />
+          {p.label && (
+            <span className={cn('shrink-0 rounded-md px-1.5 py-0.5 text-[0.7rem]',
+              p.label === 'applied' ? 'bg-pass/15 text-pass' : p.label === 'interested' ? 'bg-sure/10 text-sure'
+                : p.label === 'considering' ? 'bg-unsure/15 text-unsure-foreground dark:text-unsure'
+                  : 'bg-muted text-muted-foreground')}>
+              {LABEL_TEXT[p.label]}
+            </span>
+          )}
+        </span>
       </button>
     </li>
   )

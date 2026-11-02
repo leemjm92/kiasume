@@ -83,6 +83,15 @@ by hand instead (stop the agent first, it holds the port): `uv run jobs-filter u
   `o` open the posting. Marking moves on to the next posting.
 - Phone: tap a posting for a bottom sheet with large mark buttons, or swipe a row right
   (interested) / left (not interested).
+- **Filters**, each labelled: fit (the ⓘ explains Strong / Maybe / Weak / No), **role type** (any
+  number of them), **employer** (government: Careers@Gov, the public service Workday site, or an
+  employer seen there, such as GovTech on MCF; or private), source, work mode and posted date. A
+  filter changed from its default is tinted. On a phone, all but fit and search open from Filters.
+- **Sort** by best match, **closing soon** (soonest closing date first; postings without one, or
+  already closed, go last) or **newest** (posted date, else first seen), and narrow to **posted this
+  week**. Rows show "Closes in N d" from two weeks out (amber inside a week), else "New" for a
+  posting from the last 7 days. Closing dates come from Careers@Gov, MyCareersFuture (older MCF
+  postings get theirs the next time a fetch lists them) and postings added by hand.
 - **Add posting** (above the list) takes a job you found elsewhere: paste the link, the posting's
   text, or both. The link is fetched once through the same polite client as the sources (robots.txt
   and rate limits apply, so a LinkedIn job page, which its robots.txt disallows, or any page behind a
