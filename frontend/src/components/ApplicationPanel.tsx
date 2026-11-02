@@ -14,7 +14,8 @@ import type { PostingDetail, Sent } from '@/lib/types'
 
 export function ApplicationPanel({ d }: { d: PostingDetail }) {
   if (!d.can_draft && !d.application.length && !d.tailored_resume && !d.events.length && !d.sent.length) return null
-  const status = !d.application.length ? 'Not drafted yet.'
+  const status = d.draft_job ? 'Drafting the resume changes and cover letter…'
+    : !d.application.length ? 'Not drafted yet.'
     : d.pending_changes ? `Drafted · ${d.pending_changes} resume change${d.pending_changes === 1 ? '' : 's'} to review.`
       : 'Drafted · nothing left to review.'
   const last = d.events[d.events.length - 1]

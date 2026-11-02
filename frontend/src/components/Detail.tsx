@@ -18,7 +18,8 @@ const REMOTE_TEXT: Record<string, string> = {
 
 export function Detail({ id, onMarked, sticky }: { id: string; onMarked: (next: boolean) => void; sticky: boolean }) {
   const [analysisOpen, setAnalysisOpen] = usePersistedOpen('jf-analysis-open', true)
-  const q = useQuery({ queryKey: ['posting', id], queryFn: () => api<PostingDetail>(`/api/posting?id=${encodeURIComponent(id)}`) })
+  const q = useQuery({ queryKey: ['posting', id], queryFn: () => api<PostingDetail>(`/api/posting?id=${encodeURIComponent(id)}`),
+    refetchInterval: q => (q.state.data?.draft_job ? 5000 : false) })  // a background draft: show when it lands
   if (q.error) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load this posting" description={String(q.error)} />
   if (!q.data) return <div className="flex flex-col gap-3"><Skeleton className="h-8 w-3/4" /><Skeleton className="h-24" /><Skeleton className="h-64" /></div>
   const d = q.data, v = d.payload

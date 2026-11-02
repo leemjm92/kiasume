@@ -55,12 +55,21 @@ RESUME = {
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
+    return _env(tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def auto_env(tmp_path, monkeypatch):
+    return _env(tmp_path, monkeypatch, auto_draft=True)
+
+
+def _env(tmp_path, monkeypatch, auto_draft=False):
     cfg = copy.deepcopy(load_config())
     cfg["run"]["db_path"] = str(tmp_path / "jobs.db")
     resume = tmp_path / "resume.json"
     resume.write_text(json.dumps(RESUME))
     cfg["applications"] = {"resume": str(resume), "photo": str(tmp_path / "none.png"), "model": "test-model",
-                           "effort": "high"}
+                           "effort": "high", "auto_draft": auto_draft}  # off: marking interested would call Claude
     profile = tmp_path / "profile.md"
     profile.write_text("Wants agent platforms.")
     cfg["classifier"]["profile"] = str(profile)
@@ -141,11 +150,38 @@ def test_rank_job_streams_progress(env, monkeypatch):
     assert body.count("event: item") == 3 and "event: end" in body and '"status": "done"' in body
 
 
-def test_marking_never_starts_a_draft(env):
-    cfg, client = env
-    assert client.post("/api/label", json={"id": "mcf:0", "label": "applied"}).status_code == 200
-    assert not any(j.kind == "draft" for j in web_jobs._JOBS.values())
+def test_only_marking_interested_starts_a_draft(auto_env):
+    cfg, client = auto_env
+    before = set(web_jobs._JOBS)
+    for label in ("applied", "considering", "not_interested"):
+        assert client.post("/api/label", json={"id": "mcf:0", "label": label}).json()["draft"] is None
+    store = Store(Path(cfg["run"]["db_path"]))
+    store.set_label("mcf:1", "interested", None, "admin")  # the CLI / chat path: never drafts
+    store.close()
+    assert not any(j.kind == "draft" for i, j in web_jobs._JOBS.items() if i not in before)
     assert not applications.app_dir(cfg, "mcf:0").exists()
+
+
+def test_marking_interested_drafts_once_in_the_background(auto_env, monkeypatch):
+    cfg, client = auto_env
+    calls = []
+
+    def fake_draft(cfg, store, job_id, force=False):
+        calls.append(job_id)
+        out = applications.app_dir(cfg, job_id)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "cover-letter.md").write_text("Dear Acme hiring team,")
+        return out
+
+    monkeypatch.setattr(applications, "draft_application", fake_draft)
+    snap = client.post("/api/label", json={"id": "mcf:0", "label": "interested"}).json()["draft"]
+    assert snap["kind"] == "draft" and snap["meta"]["auto"] is True
+    _wait(snap["id"])
+    assert calls == ["mcf:0"] and web_jobs._JOBS[snap["id"]].status == "done"
+    # Already drafted: re-marking interested (or marking it again) leaves the draft alone.
+    client.post("/api/label", json={"id": "mcf:0", "label": "considering"})
+    assert client.post("/api/label", json={"id": "mcf:0", "label": "interested"}).json()["draft"] is None
+    assert calls == ["mcf:0"]
 
 
 def test_draft_requires_mark(env):
@@ -260,13 +296,14 @@ def test_pgrep_pattern_matches_cli_runs_only():
 
 def test_additional_info_persists_without_drafting(env):
     cfg, client = env
+    before = set(web_jobs._JOBS)
     assert client.get("/api/posting", params={"id": "mcf:0"}).json()["additional_info"] == ""
     r = client.post("/api/application/extra", json={"id": "mcf:0", "text": "  Built an eval harness for 40 agents.\n"})
     assert r.status_code == 200
     d = client.get("/api/posting", params={"id": "mcf:0"}).json()
     assert d["additional_info"] == "Built an eval harness for 40 agents."
     assert d["application"] == []  # stored next to the drafts, but is not one
-    assert not any(j.kind == "draft" for j in web_jobs._JOBS.values())
+    assert not any(j.kind == "draft" for i, j in web_jobs._JOBS.items() if i not in before)
     assert client.post("/api/application/extra", json={"id": "nope", "text": "x"}).status_code == 404
 
 

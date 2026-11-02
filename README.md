@@ -185,8 +185,12 @@ from your master resume; the cover letter, notes, comments and additional inform
 **Discard whole draft** moves the posting's whole folder, and the posting shows as not drafted.
 Nothing is deleted: both go to `data/users/<you>/applications-discarded/<id>.<time>/`.
 
-Drafting only ever starts from the Draft button. Marking a posting, fetching and ranking never
-draft anything, and there is no command-line or chat path that does.
+**Marking a posting interested in the app drafts it in the background** (once: not when it already
+has a draft or one is running), so the application is ready when you open it. At most
+`parallel_drafts` (default 2) Opus drafts run at once; the rest wait, and one you un-mark while it
+waits is skipped. `auto_draft = false` under `[applications]` turns this off. Otherwise drafting
+starts only from the Draft button: marking anything else, fetching and ranking never draft, and
+marks from the command line or chat never do either.
 
 ### After you applied
 

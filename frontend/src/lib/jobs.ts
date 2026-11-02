@@ -98,5 +98,11 @@ export function useJob<T>(key: string, onItem: (item: T, meta: Record<string, un
     if (state.id) await api(`/api/jobs/${state.id}/cancel`, {})
   }, [state.id])
 
-  return { ...state, running: state.status === 'running', start, cancel }
+  // Follow a job started elsewhere (e.g. a draft started by marking the posting interested).
+  const attach = useCallback((id: string) => {
+    setState(st => ({ ...st, id, status: 'running' }))
+    follow(id)
+  }, [follow])
+
+  return { ...state, running: state.status === 'running', start, cancel, attach }
 }

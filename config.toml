@@ -393,6 +393,8 @@ photo = "data/resume-photo.png"    # used by the PDF export when the JSON's pict
 model = "claude-opus-5-5"   # writing quality matters here; classification stays on Haiku
 effort = "high"
 timeout_s = 900
+auto_draft = true     # marking a posting interested in the app drafts it in the background
+parallel_drafts = 2   # Opus drafts running at once; the rest wait their turn
 
 # ---------------------------------------------------------------------------
 # Applications tab: after you applied. An application still at applied /

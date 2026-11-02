@@ -20,6 +20,7 @@ import re
 import secrets
 import sqlite3
 import sys
+import threading
 import time
 import uuid
 from collections.abc import Iterator
@@ -501,6 +502,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         d["also_posted_at"] = s.alt_urls(id)
         d["application"] = sorted(applications.list_files(m.cfg, id))
         d["can_draft"] = r["user_label"] in applications.ELIGIBLE_LABELS
+        d["draft_job"] = (j := jobs.running("draft", key(m, id))) and j.id  # e.g. started by marking interested
         d["additional_info"] = applications.load_extra(m.cfg, id)
         d["tailored_resume"] = applications.tailored_path(m.cfg, id).exists()
         d["pending_changes"] = len(applications.load_changes(m.cfg, id))
@@ -511,9 +513,16 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
 
     @app.post("/api/label")
     def label(body: LabelBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
+        before = s.get(body.id, m.id)
         if not s.set_label(body.id, body.label, body.note or None, m.id):
             raise HTTPException(404, f"no posting {body.id}")
-        return {"id": body.id, "label": body.label, "note": body.note}
+        out: dict[str, Any] = {"id": body.id, "label": body.label, "note": body.note, "draft": None}
+        # Marking interested in the UI drafts the resume changes and cover letter in the background,
+        # once: not when it already has a draft or one is running. Marks from the CLI never draft.
+        if (auto_draft and body.label == "interested" and before["user_label"] != "interested"
+                and not applications.list_files(m.cfg, body.id) and not busy_drafting(m, body.id)):
+            out["draft"] = start_draft(m, body.id, auto=True).snapshot(include_items=False)
+        return out
 
     @app.get("/api/facets")
     def facets(m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
@@ -738,6 +747,40 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
     def key(m: Me, job_id: str) -> str:
         return f"{m.id}:{job_id}"
 
+    # Opus drafts take minutes each: at most `applications.parallel_drafts` run at once, the rest wait.
+    drafting = threading.BoundedSemaphore(int(cfg.get("applications", {}).get("parallel_drafts", 2)))
+    auto_draft = cfg.get("applications", {}).get("auto_draft", True)
+
+    def busy_drafting(m: Me, job_id: str) -> bool:
+        return any(jobs.running(kind, key(m, job_id)) is not None for kind in ("draft", "revise"))
+
+    def start_draft(m: Me, job_id: str, force: bool = False, auto: bool = False) -> jobs.Job:
+        def run(job: jobs.Job) -> Any:
+            model = cfg.get("applications", {}).get("model", "claude-opus-5-5")
+            if not drafting.acquire(blocking=False):
+                job.emit({"type": "queued", "done": 0, "total": 1})
+                while not drafting.acquire(timeout=2):
+                    if job.cancelled():
+                        return None
+            try:
+                st = Store(db_path)
+                try:
+                    row = st.get(job_id, m.id)
+                    if auto and (row is None or row["user_label"] != "interested"):
+                        job.emit({"type": "skipped", "done": 1, "total": 1})  # un-marked while waiting
+                        return None
+                    job.emit({"type": "start", "done": 0, "total": 1, "model": model})
+                    out = applications.draft_application(m.cfg, st, job_id, force=force)
+                finally:
+                    st.close()
+            finally:
+                drafting.release()
+            job.emit({"type": "drafted", "done": 1, "total": 1,
+                      "files": sorted(applications.list_files(m.cfg, job_id))})
+            return str(out)
+
+        return jobs.start_job("draft", run, meta={"key": key(m, job_id), "auto": auto})
+
     @app.post("/api/draft")
     def draft(body: DraftBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
         if (existing := jobs.running("draft", key(m, body.id))) is not None:
@@ -749,20 +792,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
             raise HTTPException(404, f"no posting {body.id}")
         if not body.force and r["user_label"] not in applications.ELIGIBLE_LABELS:
             raise HTTPException(409, "mark the posting applied or interested before drafting")
-
-        def run(job: jobs.Job) -> Any:
-            job.emit({"type": "start", "done": 0, "total": 1,
-                      "model": cfg.get("applications", {}).get("model", "claude-opus-5-5")})
-            st = Store(db_path)
-            try:
-                out = applications.draft_application(m.cfg, st, body.id, force=body.force)
-            finally:
-                st.close()
-            job.emit({"type": "drafted", "done": 1, "total": 1,
-                      "files": sorted(applications.list_files(m.cfg, body.id))})
-            return str(out)
-
-        return jobs.start_job("draft", run, meta={"key": key(m, body.id)}).snapshot(include_items=False)
+        return start_draft(m, body.id, force=body.force).snapshot(include_items=False)
 
     @app.post("/api/revise")
     def revise(body: ReviseBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:

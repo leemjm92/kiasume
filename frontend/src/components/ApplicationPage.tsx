@@ -50,10 +50,15 @@ export function ApplicationPage({ id }: { id: string }) {
     setRev(n => n + 1)
     for (const k of ['review', 'posting', 'application', 'resume']) void qc.invalidateQueries({ queryKey: [k, id] })
   }, [qc, id])
-  const draft = useJob<{ type: string }>(`draft:${id}`, () => {}, snap => {
+  const [queued, setQueued] = useState(false)
+  const draft = useJob<{ type: string }>(`draft:${id}`, item => setQueued(item.type === 'queued'), snap => {
     refresh()
     if (snap.status === 'done') toast('Draft ready: review the resume changes and the cover letter', 'success')
   })
+  // A draft started by marking the posting interested (maybe on another device): follow it here too.
+  const running = posting.data?.draft_job
+  const { attach } = draft
+  useEffect(() => { if (running && draft.id !== running) attach(running) }, [running, draft.id, attach])
   const revise = useJob<{ type: string; reply?: string }>(`revise:${id}`, item => {
     if (item.type === 'revised' && item.reply) toast(item.reply, 'success')
   }, refresh)
@@ -92,7 +97,7 @@ export function ApplicationPage({ id }: { id: string }) {
           </Button>
         </div>
       </header>
-      <JobProgress job={draft} label="Drafting with Opus (1-3 min)" />
+      <JobProgress job={draft} label={queued ? 'Waiting for another draft to finish' : 'Drafting with Opus (1-3 min)'} />
       <AppliedDialog id={id} open={applying} onOpenChange={setApplying} />
       {d.sent.length > 0 && (
         <section className="flex flex-col gap-1.5 rounded-xl border px-3 py-2">

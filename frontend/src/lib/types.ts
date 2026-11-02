@@ -21,7 +21,7 @@ export type PostingDetail = {
   posted_at: string | null; description: string | null; salary: string | null; meta: Record<string, unknown>
   user_label: Label | null; user_note: string | null; user_label_at: string | null
   fit: Fit | null; score: number | null; payload: Verdict | null
-  also_posted_at: string[]; application: string[]; can_draft: boolean; additional_info: string
+  also_posted_at: string[]; application: string[]; can_draft: boolean; draft_job: string | null; additional_info: string
   tailored_resume: boolean; pending_changes: number; has_letter: boolean; sent: Sent[]; events: AppEvent[]
 }
 
