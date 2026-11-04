@@ -113,6 +113,8 @@ def test_postings_sort_by_closing_date_and_newest(env):
     # Newest: posted date, else first seen (today for the Greenhouse one).
     assert [r["id"] for r in client.get("/api/postings?sort=newest").json()] == ["greenhouse:1", "mcf:0", "mcf:2"]
     assert [r["id"] for r in client.get("/api/postings?days=7").json()] == ["greenhouse:1"]
+    assert [r["id"] for r in client.get("/api/postings?deadline=expired").json()] == ["mcf:2"]
+    assert {r["id"] for r in client.get("/api/postings?deadline=open").json()} == {"mcf:0", "greenhouse:1"}
 
 
 def test_postings_by_role_type_and_government_employer(env):

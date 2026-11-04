@@ -26,7 +26,7 @@ import { cn } from '@/lib/utils'
 import { LABELS, postingsQuery, SOURCE_SHORT, type Facets, type Filters, type Posting, type Status } from '@/lib/types'
 
 const FILTER_KEY = 'jf-filters'
-const DEFAULT_FILTERS: Filters = { fit: ['strong', 'maybe'], roles: [], employer: 'all', source: 'all', remote: 'all', view: 'unmarked', q: '', sort: 'score', days: 'any' }
+const DEFAULT_FILTERS: Filters = { fit: ['strong', 'maybe'], roles: [], employer: 'all', source: 'all', remote: 'all', view: 'unmarked', q: '', sort: 'score', days: 'any', deadline: 'any' }
 const loadFilters = (): Filters => {
   try { return { ...DEFAULT_FILTERS, ...JSON.parse(localStorage.getItem(FILTER_KEY) ?? '{}') } } catch { return DEFAULT_FILTERS }
 }

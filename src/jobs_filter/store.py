@@ -468,9 +468,11 @@ class Store:
     def list_postings(self, user: str, fits: list[str] | None = None, sources: list[str] | None = None,
                       remote: list[str] | None = None, unmarked: bool = False, labels: list[str] | None = None,
                       query: str | None = None, sort: str = "score", posted_since: str | None = None,
-                      roles: list[str] | None = None, limit: int = 2000) -> list[sqlite3.Row]:
+                      roles: list[str] | None = None, deadline: str | None = None,
+                      limit: int = 2000) -> list[sqlite3.Row]:
         """sort: "score" (best match first), "closing" (soonest closing date first; already closed
-        and no date go last) or "newest" (posted, else first seen). posted_since: an ISO date."""
+        and no date go last) or "newest" (posted, else first seen). posted_since: an ISO date.
+        deadline: "open" (closes today or later, or no known date) or "expired" (closed before today)."""
         where, args = [], [user, user]
         if fits:
             where.append(f"c.fit IN ({','.join('?' * len(fits))})")
@@ -499,6 +501,11 @@ class Store:
         if posted_since:
             where.append("COALESCE(j.posted_at, j.first_seen) >= ?")
             args.append(posted_since)
+        closes = "json_extract(j.meta, '$.closes')"
+        if deadline == "open":
+            where.append(f"({closes} IS NULL OR {closes} >= date('now', 'localtime'))")
+        elif deadline == "expired":
+            where.append(f"{closes} < date('now', 'localtime')")
         sql = ("SELECT j.id, j.source, j.url, j.title, j.company, j.location, j.posted_at, j.salary_min, "
                "j.salary_max, j.salary_period, json_extract(j.meta, '$.closes') AS closes, m.label AS user_label, m.note AS user_note, m.at AS user_label_at, "
                "j.first_seen, c.fit, c.score, c.payload, c.model, c.classified_at "

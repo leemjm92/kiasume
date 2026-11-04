@@ -61,7 +61,7 @@ export type Status = {
 }
 
 export type Filters = {
-  fit: Fit[]; roles: string[]; employer: string; source: string; remote: string; view: string; q: string; sort: string; days: string
+  fit: Fit[]; roles: string[]; employer: string; source: string; remote: string; view: string; q: string; sort: string; days: string; deadline: string
 }
 export type Facets = { fit: Record<string, number>; role: Record<string, number> }
 
@@ -103,6 +103,10 @@ export const VIEWS = [
 export const SORTS = [
   { value: 'score', text: 'Best match' }, { value: 'closing', text: 'Closing soon' }, { value: 'newest', text: 'Newest' },
 ]
+// Closing date (Careers@Gov, MyCareersFuture, added by hand): still open counts postings without one.
+export const DEADLINES = [
+  { value: 'any', text: 'Any' }, { value: 'open', text: 'Still open' }, { value: 'expired', text: 'Expired' },
+]
 export const POSTED = [{ value: 'any', text: 'Any time' }, { value: '7', text: 'Past week' }]
 export const EMPLOYERS = [
   { value: 'all', text: 'Any' }, { value: 'government', text: 'Government' }, { value: 'private', text: 'Private' },
@@ -125,6 +129,7 @@ export function postingsQuery(f: Filters) {
   if (f.q.trim()) p.set('q', f.q.trim())
   if (f.sort !== 'score') p.set('sort', f.sort)
   if (f.days !== 'any') p.set('days', f.days)
+  if (f.deadline !== 'any') p.set('deadline', f.deadline)
   return `/api/postings?${p}`
 }
 

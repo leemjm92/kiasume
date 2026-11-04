@@ -477,14 +477,14 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
     @app.get("/api/postings")
     def postings(fit: str = "", source: str = "", remote: str = "", label: str = "", unmarked: bool = False,
                  q: str = "", sort: Literal["score", "closing", "newest"] = "score", days: int = 0, role: str = "",
-                 employer: Literal["", "government", "private"] = "",
+                 employer: Literal["", "government", "private"] = "", deadline: Literal["", "open", "expired"] = "",
                  m: Me = Depends(me), s: Store = Depends(store)) -> list[dict[str, Any]]:
         split = lambda v: [x for x in v.split(",") if x]  # noqa: E731
         since = (tracker.today() - datetime.timedelta(days=days)).isoformat() if days > 0 else None
         agencies = s.agency_companies() if employer else set()
         out = []
         for r in s.list_postings(m.id, split(fit), split(source), split(remote), unmarked, split(label), q or None,
-                                 sort, since, split(role)):
+                                 sort, since, split(role), deadline or None):
             # Government: a public-service source, or an employer seen there (GovTech on MCF, HTX on LinkedIn).
             if employer and tracker.is_government(r, agencies) != (employer == "government"):
                 continue

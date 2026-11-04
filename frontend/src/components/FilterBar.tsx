@@ -1,5 +1,5 @@
 // The filters above the queue, each with a small label. What narrows the list (fit, role type,
-// employer, source, work mode, posted) on the first row, how it is shown (which postings, sort,
+// employer, source, work mode, posted, deadline) on the first row, how it is shown (which postings, sort,
 // search) on the second. A filter changed from its default is tinted, so it is clear what is hiding
 // postings. Phones: fit and search stay out, the rest open from "Filters".
 import { ChevronDownIcon, SearchIcon, SlidersHorizontalIcon, SquareCheckIcon, SquareIcon } from 'lucide-react'
@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
-import { EMPLOYERS, FIT_LABEL, POSTED, REMOTE, ROLE_TEXT, SORTS, SOURCES, VIEWS, type Facets, type Filters, type Fit } from '@/lib/types'
+import { DEADLINES, EMPLOYERS, FIT_LABEL, POSTED, REMOTE, ROLE_TEXT, SORTS, SOURCES, VIEWS, type Facets, type Filters, type Fit } from '@/lib/types'
 
 const FITS: Fit[] = ['strong', 'maybe', 'weak', 'no']  // every ranked posting has one, so all four = no fit filter
 const ACTIVE = 'border-sure/40 bg-sure/8 text-sure dark:bg-sure/15'
@@ -25,7 +25,7 @@ export function FilterBar({ f, onChange, defaults, facets }: {
   const [open, setOpen] = useState(false)
   const set = (patch: Partial<Filters>) => onChange({ ...f, ...patch })
   const fits = f.fit.length ? f.fit : FITS  // none ticked (older saved filters) shows everything, so draw it that way
-  const pick = (key: 'employer' | 'source' | 'remote' | 'days' | 'view' | 'sort', items: { value: string; text: string }[],
+  const pick = (key: 'employer' | 'source' | 'remote' | 'days' | 'deadline' | 'view' | 'sort', items: { value: string; text: string }[],
                 label: string, tint = true) => (
     <Field label={label}>
       <Select value={f[key]} onValueChange={v => set({ [key]: v })}>
@@ -39,7 +39,7 @@ export function FilterBar({ f, onChange, defaults, facets }: {
     </Field>
   )
   // Narrowing filters that are not the fit (which always shows): counted on the phone's Filters button.
-  const changed = (['employer', 'source', 'remote', 'days', 'view'] as const).filter(k => f[k] !== defaults[k]).length
+  const changed = (['employer', 'source', 'remote', 'days', 'deadline', 'view'] as const).filter(k => f[k] !== defaults[k]).length
     + (f.roles.length ? 1 : 0)
 
   const fit = (
@@ -74,6 +74,7 @@ export function FilterBar({ f, onChange, defaults, facets }: {
     {pick('source', SOURCES, 'Source')}
     {pick('remote', REMOTE, 'Work mode')}
     {pick('days', POSTED, 'Posted')}
+    {pick('deadline', DEADLINES, 'Deadline')}
   </>
   const showing = <>
     {pick('view', VIEWS, 'Show')}

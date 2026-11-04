@@ -8,15 +8,20 @@ const SWIPE_PX = 90
 const CLOSING_DAYS = 14  // show "Closes in N d" from this close; amber from a week
 const NEW_DAYS = 7
 
-// "Closes in 3 d" for postings closing soon, else "New" for ones posted this week.
+// "Expired" once the closing date has passed, "Expiring today" on it, "Closes in 3 d" for postings
+// closing soon, else "New" for ones posted this week.
 function When({ p }: { p: Posting }) {
   const closes = p.closes ? daysUntil(p.closes) : null
+  if (closes != null && closes < 0) {
+    return <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[0.7rem] text-muted-foreground"
+      title={`Closed ${p.closes}`}>Expired</span>
+  }
   if (closes != null && closes >= 0 && closes <= CLOSING_DAYS) {
     return (
       <span className={cn('tabular shrink-0 rounded-md px-1.5 py-0.5 text-[0.7rem]',
         closes <= 7 ? 'bg-unsure/15 text-unsure-foreground dark:text-unsure' : 'bg-muted text-muted-foreground')}
         title={`Closes ${p.closes}`}>
-        {closes === 0 ? 'Closes today' : `Closes in ${closes} d`}
+        {closes === 0 ? 'Expiring today' : `Closes in ${closes} d`}
       </span>
     )
   }
