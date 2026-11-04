@@ -48,7 +48,7 @@ from .config import resolve
 from .store import Store
 
 ELIGIBLE_LABELS = ("applied", "interested")
-FILES = ("cover-letter.md", "resume-edits.md", "notes.md")
+FILES = ("cover-letter.md", "resume-edits.md", "notes.md", "answers.md")
 TAILORED = "resume.json"
 CHANGES = "changes.json"
 COMMENTS = "comments.json"
@@ -63,8 +63,11 @@ STYLE_HEADINGS = {"both": "## Resume and cover letter", "resume": "## Resume onl
 
 TOOLS = ("WebSearch",)  # drafting and revising may search the web (the employer's address); nothing else
 WEB_FACTS = "web-facts.json"  # what Claude took from web searches, with the pages, for you to check
-LETTER = "cover-letter.md"
-LETTER_PROPOSED = "cover-letter.proposed.md"  # a revision's letter, waiting for you to accept or reject it
+# Documents reviewed whole: <doc>.md, and <doc>.proposed.md while a revision's version waits for you to
+# accept or reject it. A comment's ref is the document's name when it is on one.
+ANSWERS_REF = "answers"  # answers to the posting's application questions
+DOCS = {LETTER_REF: "cover letter", ANSWERS_REF: "answers to the application questions"}
+QUESTIONS = "questions.json"  # the application form's questions, as you entered them
 
 _WEB_FACTS_PROP = {
     "type": "array",
@@ -119,6 +122,9 @@ REVISE_SCHEMA: dict[str, Any] = {
         "cover_letter": {"type": "string", "description": "A full new cover letter only if the candidate asked "
                                                           "for cover-letter changes; otherwise empty (any "
                                                           "proposed letter stays as it is)."},
+        "answers": {"type": "string", "description": "All the answers to the application questions only if the "
+                                                     "candidate asked for answers or commented on them; otherwise "
+                                                     "empty (any proposed answers stay as they are)."},
         "web_facts": _WEB_FACTS_PROP,
         "reply": {"type": "string", "description": "1-3 sentences to the candidate: what you changed and why, "
                                                    "or a question if a comment is unclear."},
@@ -138,7 +144,7 @@ REVISE_SCHEMA: dict[str, Any] = {
             },
         },
     },
-    "required": ["resume_changes", "cover_letter", "reply", "style_notes", "web_facts"],
+    "required": ["resume_changes", "cover_letter", "answers", "reply", "style_notes", "web_facts"],
     "additionalProperties": False,
 }
 
@@ -359,26 +365,40 @@ def _add_web_facts(cfg: dict[str, Any], job_id: str, facts: list[dict[str, Any]]
         _write(app_dir(cfg, job_id) / WEB_FACTS, [*known, *new])
 
 
-def load_letter(cfg: dict[str, Any], job_id: str) -> tuple[str, str | None]:
-    """The cover letter, and the one a revision proposed (None if none is waiting)."""
+def load_doc(cfg: dict[str, Any], job_id: str, doc: str) -> tuple[str, str | None]:
+    """A document (DOCS), and the version a revision proposed (None if none is waiting)."""
     out = app_dir(cfg, job_id)
     read = lambda name: (out / name).read_text() if (out / name).exists() else None  # noqa: E731
-    return read(LETTER) or "", read(LETTER_PROPOSED)
+    return read(f"{doc}.md") or "", read(f"{doc}.proposed.md")
 
 
-def decide_letter(cfg: dict[str, Any], job_id: str, action: str) -> None:
-    """Accept the proposed letter (the current one is kept as a .bak) or reject it (kept as .rejected)."""
+def decide_doc(cfg: dict[str, Any], job_id: str, doc: str, action: str) -> None:
+    """Accept a proposed version (the current one is kept as a .bak) or reject it (kept as .rejected)."""
     out = app_dir(cfg, job_id)
-    proposed = out / LETTER_PROPOSED
+    proposed = out / f"{doc}.proposed.md"
     if not proposed.exists():
-        raise FileNotFoundError("no proposed cover letter")
+        raise FileNotFoundError(f"no proposed {DOCS[doc]}")
     stamp = f"{datetime.now():%Y%m%d-%H%M%S}"
     if action == "accept":
-        if (out / LETTER).exists():
-            (out / LETTER).rename(out / f"cover-letter.{stamp}.bak.md")
-        proposed.rename(out / LETTER)
+        if (out / f"{doc}.md").exists():
+            (out / f"{doc}.md").rename(out / f"{doc}.{stamp}.bak.md")
+        proposed.rename(out / f"{doc}.md")
     else:
-        proposed.rename(out / f"cover-letter.{stamp}.rejected.md")
+        proposed.rename(out / f"{doc}.{stamp}.rejected.md")
+
+
+def _propose(cfg: dict[str, Any], job_id: str, doc: str, text: str) -> None:
+    """A revision's version: proposed over the current one, or the first one as it is."""
+    out = app_dir(cfg, job_id)
+    (out / (f"{doc}.proposed.md" if (out / f"{doc}.md").exists() else f"{doc}.md")).write_text(text.strip() + "\n")
+
+
+def load_questions(cfg: dict[str, Any], job_id: str) -> list[str]:
+    return _read(app_dir(cfg, job_id) / QUESTIONS, [])
+
+
+def save_questions(cfg: dict[str, Any], job_id: str, questions: list[str]) -> None:
+    _write(app_dir(cfg, job_id) / QUESTIONS, [q.strip() for q in questions if q.strip()])
 
 
 def load_style_notes(cfg: dict[str, Any], job_id: str) -> list[dict[str, Any]]:
@@ -500,8 +520,8 @@ def draft_application(cfg: dict[str, Any], store: Store, job_id: str, force: boo
         if path.exists():  # keep your edits from a previous draft
             path.rename(out / f"{path.stem}.{datetime.now():%Y%m%d-%H%M%S}.bak{path.suffix}")
         path.write_text(text)
-    if (out / LETTER_PROPOSED).exists():  # a new draft's letter replaces any waiting proposal
-        (out / LETTER_PROPOSED).rename(out / f"cover-letter.{datetime.now():%Y%m%d-%H%M%S}.rejected.md")
+    if (out / "cover-letter.proposed.md").exists():  # a new draft's letter replaces any waiting proposal
+        (out / "cover-letter.proposed.md").rename(out / f"cover-letter.{datetime.now():%Y%m%d-%H%M%S}.rejected.md")
     if not tailored_path(cfg, job_id).exists():
         resume_mod.save(tailored_path(cfg, job_id), working)
     _write(out / CHANGES, changes, backup=True)
@@ -515,9 +535,19 @@ def draft_application(cfg: dict[str, Any], store: Store, job_id: str, force: boo
 
 # -- revise ----------------------------------------------------------------------------------------------
 
+_DOC_TAGS = {LETTER_REF: "cover_letter", ANSWERS_REF: "answers"}  # tag and output field in the revise reply
+
+ANSWERS_FORMAT = ("answers: the whole set, in the questions' order: each question in bold on its own line "
+                  "(\"**1. <question>**\"), then the answer. Keep to any word or character limit a question "
+                  "states. First person, in the cover letter's plain style; the hard rules apply as to the "
+                  "letter. Keep the answers to questions nobody commented on unless asked.")
+
+
 def revise_message(working: dict[str, Any], changes: list[dict[str, Any]], comments: list[dict[str, Any]],
-                   instruction: str, extra: str, letter: str = "", style: str = "",
-                   proposed: str | None = None) -> str:
+                   instruction: str, extra: str, style: str = "",
+                   docs: dict[str, tuple[str, str | None]] | None = None, questions: list[str] | None = None) -> str:
+    """docs: each document's current and proposed text (load_doc)."""
+    docs, questions = docs or {}, questions or []
     pending = [{k: c[k] for k in ("id", "ref", "action", "field", "original", "text", "risk", "why")}
                for c in changes]
     parts = []
@@ -531,25 +561,35 @@ def revise_message(working: dict[str, Any], changes: list[dict[str, Any]], comme
               f"<resume>\n{resume_mod.to_text(working)}\n</resume>",
               f"Changes still waiting for review:\n<pending_changes>\n{json.dumps(pending, indent=1, ensure_ascii=False)}"
               "\n</pending_changes>"]
-    on_letter = any(c["ref"] == LETTER_REF for c in comments)
-    if (on_letter or proposed) and letter.strip():
-        parts.append("The cover letter now reads (the candidate may have edited it since):\n"
-                     f"<cover_letter>\n{letter.strip()}\n</cover_letter>")
-    if proposed:
-        parts.append("Your last proposed cover letter, still waiting for the candidate to accept or reject; "
-                     "a new cover_letter replaces it, an empty one leaves it waiting:\n"
-                     f"<proposed_cover_letter>\n{proposed.strip()}\n</proposed_cover_letter>")
+    if questions:
+        parts.append("The application form's questions, which the candidate may ask you to answer:\n<questions>\n"
+                     + "\n".join(f"{i}. {q}" for i, q in enumerate(questions, 1)) + "\n</questions>")
+    asked = []  # documents the comments ask to change
+    for doc, (current, proposed) in docs.items():
+        tag, name = _DOC_TAGS[doc], DOCS[doc]
+        on = any(c["ref"] == doc for c in comments)
+        if on:
+            asked.append((doc, proposed))
+        if (on or proposed or (doc == ANSWERS_REF and questions)) and current.strip():
+            parts.append(f"The {name} now read{'' if doc == ANSWERS_REF else 's'} (the candidate may have edited "
+                         f"{'them' if doc == ANSWERS_REF else 'it'} since):\n<{tag}>\n{current.strip()}\n</{tag}>")
+        if proposed:
+            parts.append(f"Your last proposed {name}, still waiting for the candidate to accept or reject; a new "
+                         f"{tag} replaces it, an empty one leaves it waiting:\n"
+                         f"<proposed_{tag}>\n{proposed.strip()}\n</proposed_{tag}>")
     if comments:
-        where = lambda c: "cover letter" if c["ref"] == LETTER_REF else c["ref"] or "resume"  # noqa: E731
+        where = lambda c: DOCS.get(c["ref"]) or c["ref"] or "resume"  # noqa: E731
         lines = [f'- on [{where(c)}] "{c["quote"]}": {c["text"]}' for c in comments]
         parts.append("The candidate's comments:\n<comments>\n" + "\n".join(lines) + "\n</comments>")
     if instruction.strip():
         parts.append(f"<instruction>\n{instruction.strip()}\n</instruction>")
-    parts.append("Reply with the full list of resume changes that should now be pending, a cover_letter only "
-                 "if asked for, and a short reply."
-                 + (" The comments on the cover letter ask for one: the whole letter, starting from the "
-                    + ("proposed" if proposed else "current") + " version above, changing what they ask and "
-                    "keeping the rest. Comments may quote either version." if on_letter else "")
+    parts.append("Reply with the full list of resume changes that should now be pending, a cover_letter and "
+                 "answers only if asked for, and a short reply."
+                 + "".join(f" The comments on the {DOCS[doc]} ask for a new {_DOC_TAGS[doc]}: the whole of it, "
+                           f"starting from the {'proposed' if proposed else 'current'} version above, changing "
+                           "what they ask and keeping the rest. Comments may quote either version."
+                           for doc, proposed in asked)
+                 + (" " + ANSWERS_FORMAT if questions else "")
                  + " If a comment or the instruction states a lasting preference, beyond this posting, about "
                    "how the candidate describes their work or wants things written, suggest it as a style note "
                    "(scope: resume, cover_letter or both) unless the writing style notes already say it.")
@@ -570,10 +610,11 @@ def revise_application(cfg: dict[str, Any], store: Store, job_id: str, instructi
     changes = load_changes(cfg, job_id)
     extra = load_extra(cfg, job_id)
     session = load_session(cfg, job_id)
-    letter, proposed = load_letter(cfg, job_id)
+    docs = {doc: load_doc(cfg, job_id, doc) for doc in DOCS}
     style = load_style(cfg)
     changed = style if session and style and style not in session["system"] else ""
-    message = revise_message(working, changes, comments, instruction, extra, letter, changed, proposed)
+    message = revise_message(working, changes, comments, instruction, extra, changed, docs,
+                             load_questions(cfg, job_id))
     timeout = acfg.get("timeout_s", 900)
 
     result = None
@@ -601,11 +642,11 @@ def revise_application(cfg: dict[str, Any], store: Store, job_id: str, instructi
         resume_mod.save(tailored_path(cfg, job_id), working)
     _write(out / CHANGES, new, backup=True)
     save_comments(cfg, job_id, [])
-    letter = result["cover_letter"].strip()
-    warnings: list[str] = []
-    if letter:  # proposed: shown as a diff over the current letter until you accept or reject it
-        (out / (LETTER_PROPOSED if (out / LETTER).exists() else LETTER)).write_text(letter + "\n")
-        warnings = unsupported_numbers([letter], sources)
+    letter, answers = result["cover_letter"].strip(), result.get("answers", "").strip()
+    for doc, text in ((LETTER_REF, letter), (ANSWERS_REF, answers)):
+        if text:  # proposed: shown as changes over the current version until you accept or reject it
+            _propose(cfg, job_id, doc, text)
+    warnings = unsupported_numbers([t for t in (letter, answers) if t], sources) if letter or answers else []
     known = {n["note"] for n in load_style_notes(cfg, job_id)}
     notes = [{"id": uuid.uuid4().hex[:8], "scope": n["scope"], "note": n["note"].strip()}
              for n in result.get("style_notes", []) if n["note"].strip() and n["note"].strip() not in known]
@@ -614,9 +655,11 @@ def revise_application(cfg: dict[str, Any], store: Store, job_id: str, instructi
     session["turns"] = [*session.get("turns", []),
                         {"role": "you", "at": _now(), "comments": comments, "instruction": instruction.strip()},
                         {"role": "claude", "at": _now(), "reply": result["reply"], "changes": len(new),
-                         "cover_letter": bool(letter), "unbacked": warnings, "style_notes": len(notes)}]
+                         "cover_letter": bool(letter), "answers": bool(answers), "unbacked": warnings,
+                         "style_notes": len(notes)}]
     _write(out / SESSION, session)
-    return {"reply": result["reply"], "changes": len(new), "cover_letter": bool(letter), "style_notes": len(notes)}
+    return {"reply": result["reply"], "changes": len(new), "cover_letter": bool(letter), "answers": bool(answers),
+            "style_notes": len(notes)}
 
 
 # -- what was sent (the Applied dialog) ------------------------------------------------------------------

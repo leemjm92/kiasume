@@ -94,9 +94,15 @@ class CommentDeleteBody(BaseModel):
     comment_id: str
 
 
-class LetterBody(BaseModel):
+class DocBody(BaseModel):
     id: str
+    doc: Literal["cover-letter", "answers"]
     action: Literal["accept", "reject"]
+
+
+class QuestionsBody(BaseModel):
+    id: str
+    questions: list[str]
 
 
 class StyleNoteBody(BaseModel):
@@ -857,7 +863,8 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
                         | {"label": tailor.label(c, working), "applies": applied[c["id"]]} for c in changes],
             "comments": comments,
             "style_notes": applications.load_style_notes(m.cfg, id),
-            "letter_proposed": applications.load_letter(m.cfg, id)[1] is not None,
+            "proposed": {doc: applications.load_doc(m.cfg, id, doc)[1] is not None for doc in applications.DOCS},
+            "questions": applications.load_questions(m.cfg, id),
             "web_facts": applications.load_web_facts(m.cfg, id),
             "turns": session.get("turns", []) if session else [],
             "session": bool(session),
@@ -872,20 +879,27 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         prop, marks = tailor.review_marks(working, changes, comments)
         return Response(resume.render_html(prop, page, resume.photo_path(m.cfg), marks), media_type="text/html")
 
-    @app.get("/api/application/letter/html", response_class=Response)
-    def letter_review(id: str, m: Me = Depends(me)) -> Response:
-        """The cover letter for review: a proposed letter as changes over it, comments highlighted."""
-        letter, proposed = applications.load_letter(m.cfg, id)
-        quotes = [c["quote"] for c in applications.load_comments(m.cfg, id) if c["ref"] == applications.LETTER_REF]
-        return Response(resume.letter_review_html(letter, proposed, quotes), media_type="text/html")
+    @app.get("/api/application/doc/html", response_class=Response)
+    def doc_review(id: str, doc: Literal["cover-letter", "answers"], m: Me = Depends(me)) -> Response:
+        """The cover letter or the answers for review: a proposed version as changes, comments highlighted."""
+        current, proposed = applications.load_doc(m.cfg, id, doc)
+        quotes = [c["quote"] for c in applications.load_comments(m.cfg, id) if c["ref"] == doc]
+        return Response(resume.doc_review_html(current, proposed, quotes, doc), media_type="text/html")
 
-    @app.post("/api/application/letter")
-    def letter_decide(body: LetterBody, m: Me = Depends(me)) -> dict[str, Any]:
+    @app.post("/api/application/doc")
+    def doc_decide(body: DocBody, m: Me = Depends(me)) -> dict[str, Any]:
         try:
-            applications.decide_letter(m.cfg, body.id, body.action)
+            applications.decide_doc(m.cfg, body.id, body.doc, body.action)
         except FileNotFoundError as e:
             raise HTTPException(404, str(e)) from e
         return {"done": body.action}
+
+    @app.post("/api/application/questions")
+    def questions(body: QuestionsBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
+        if s.get(body.id, m.id) is None:
+            raise HTTPException(404, f"no posting {body.id}")
+        applications.save_questions(m.cfg, body.id, body.questions)
+        return {"questions": applications.load_questions(m.cfg, body.id)}
 
     @app.post("/api/application/change")
     def change(body: ChangeBody, m: Me = Depends(me)) -> dict[str, Any]:

@@ -8,7 +8,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArchiveIcon, ArrowLeftIcon, CheckIcon, SendHorizontalIcon, ChevronDownIcon, DownloadIcon, ExternalLinkIcon, MessageSquarePlusIcon,
-  RefreshCwIcon, SendIcon, Trash2Icon, TriangleAlertIcon, XIcon,
+  PlusIcon, RefreshCwIcon, SendIcon, Trash2Icon, TriangleAlertIcon, XIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ExtraInfo, FileEditor, SentFiles } from '@/components/ApplicationPanel'
@@ -39,8 +39,12 @@ import type { PostingDetail, ResumeChange, Review, StyleNote } from '@/lib/types
 type Page = 'a4' | 'free'
 type Pick = { ref: string; quote: string; change: string | null; x: number; y: number; w: number }
 const enc = encodeURIComponent
-const LETTER_REF = 'cover-letter'  // a comment's ref when it is on the cover letter (applications.LETTER_REF)
-const refText = (ref: string) => (ref === LETTER_REF ? 'Cover letter' : ref)
+// Documents reviewed whole (applications.DOCS); a comment's ref is the document's name when it is on one.
+type Doc = 'cover-letter' | 'answers'
+const DOC_TEXT: Record<Doc, { title: string; name: string }> = {
+  'cover-letter': { title: 'Cover letter', name: 'letter' }, answers: { title: 'Answers', name: 'answers' },
+}
+const refText = (ref: string) => DOC_TEXT[ref as Doc]?.title ?? ref
 
 export function ApplicationPage({ id, me }: { id: string; me: Me }) {
   const qc = useQueryClient()
@@ -71,7 +75,8 @@ export function ApplicationPage({ id, me }: { id: string; me: Me }) {
   if (posting.error) return <Shell me={me}><EmptyHint icon={TriangleAlertIcon} title="Couldn’t load this posting" description={String(posting.error)} /></Shell>
   if (!posting.data || !review.data) return <Shell me={me}><Skeleton className="h-10 w-1/2" /><Skeleton className="h-[70vh]" /></Shell>
   const d = posting.data, r = review.data
-  const drafted = d.application.length > 0
+  const drafted = d.application.includes('cover-letter.md')
+  const answers = d.application.includes('answers.md') ? files.data?.['answers.md'] : ''
   const busy = draft.running || revise.running
 
   return (
@@ -116,7 +121,8 @@ export function ApplicationPage({ id, me }: { id: string; me: Me }) {
       <Tabs defaultValue="resume" className="gap-4">
         <TabsList>
           <TabsTrigger value="resume">Resume{r.changes.length > 0 && <Badge variant="secondary" className="ml-1">{r.changes.length}</Badge>}</TabsTrigger>
-          <TabsTrigger value="cover-letter.md" disabled={!drafted}>Cover letter{r.letter_proposed && <Badge variant="secondary" className="ml-1">1</Badge>}</TabsTrigger>
+          <TabsTrigger value="cover-letter.md" disabled={!drafted}>Cover letter{r.proposed['cover-letter'] && <Badge variant="secondary" className="ml-1">1</Badge>}</TabsTrigger>
+          <TabsTrigger value="answers">Questions{r.proposed.answers && <Badge variant="secondary" className="ml-1">1</Badge>}</TabsTrigger>
           <TabsTrigger value="notes.md" disabled={!drafted}>Notes & checks</TabsTrigger>
         </TabsList>
         <TabsContent value="resume">
@@ -124,7 +130,14 @@ export function ApplicationPage({ id, me }: { id: string; me: Me }) {
         </TabsContent>
         <TabsContent value="cover-letter.md">
           {files.data?.['cover-letter.md'] != null
-            ? <LetterReview id={id} text={files.data['cover-letter.md']} r={r} rev={rev} refresh={refresh} revise={revise} busy={busy} />
+            ? <DocReview doc="cover-letter" id={id} text={files.data['cover-letter.md']} r={r} rev={rev} refresh={refresh}
+                revise={revise} busy={busy} />
+            : <Skeleton className="h-64" />}
+        </TabsContent>
+        <TabsContent value="answers">
+          {answers != null
+            ? <DocReview doc="answers" id={id} text={answers} r={r} rev={rev} refresh={refresh} revise={revise} busy={busy}
+                before={<Questions key={r.questions.join('\n')} id={id} r={r} revise={revise} busy={busy} hasAnswers={!!answers} />} />
             : <Skeleton className="h-64" />}
         </TabsContent>
         <TabsContent value="notes.md">
@@ -357,19 +370,22 @@ function PickPopover({ id, pick, change, onDecide, onClose, onCommented }: {
   )
 }
 
-// The cover letter, reviewed like the resume: rendered as its A4 page in the same viewer, Claude's
-// proposed letter shown as changes to accept or reject, any paragraph or highlighted text to comment
-// on. Its comments join the resume's in Ask Claude, so one send revises both. Edit by hand below.
-function LetterReview({ id, text, r, rev, refresh, revise, busy }: {
-  id: string; text: string; r: Review; rev: number; refresh: () => void; revise: JobLike; busy: boolean
+// The cover letter or the answers to the application questions, reviewed like the resume: rendered
+// as an A4 page in the same viewer, Claude's proposed version shown as changes to accept or reject,
+// any paragraph or highlighted text to comment on. Comments join the resume's in Ask Claude, so one
+// send revises everything. `before` goes above Ask Claude (the questions). Edit by hand below.
+function DocReview({ doc, id, text, r, rev, refresh, revise, busy, before }: {
+  doc: Doc; id: string; text: string; r: Review; rev: number; refresh: () => void; revise: JobLike; busy: boolean
+  before?: React.ReactNode
 }) {
   const isDesktop = useIsDesktop()
   const [pick, setPick] = useState<Pick | null>(null)
-  const [editing, setEditing] = usePersistedOpen('jf-letter-editor-open', false)
+  const [editing, setEditing] = usePersistedOpen(`jf-${doc}-editor-open`, false)
+  const { title, name } = DOC_TEXT[doc], proposed = r.proposed[doc]
 
   async function decide(action: 'accept' | 'reject') {
-    await api('/api/application/letter', { id, action })
-    toast(action === 'accept' ? 'Letter updated' : 'Proposed letter rejected', 'success')
+    await api('/api/application/doc', { id, doc, action })
+    toast(action === 'accept' ? `${title} updated` : `Proposed ${name} rejected`, 'success')
     refresh()
   }
 
@@ -377,21 +393,25 @@ function LetterReview({ id, text, r, rev, refresh, revise, busy }: {
     <div className="flex min-h-0 flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">
-          {r.letter_proposed ? 'Claude proposed changes to the letter; click a paragraph or highlight text to comment.'
+          {proposed ? `Claude proposed changes to the ${name}; click a paragraph or highlight text to comment.`
             : 'Click a paragraph or highlight text to comment on it.'}
         </span>
-        {r.letter_proposed && <div className="ml-auto flex gap-1.5">
+        {proposed && <div className="ml-auto flex gap-1.5">
           <Button size="sm" onClick={() => void decide('accept')}><CheckIcon />Accept changes</Button>
           <Button size="sm" variant="outline" onClick={() => void decide('reject')}><XIcon />Reject</Button>
         </div>}
       </div>
-      <Viewer title="Cover letter" src={`/api/application/letter/html?id=${enc(id)}&rev=${rev}`} pick={pick} setPick={setPick}
-        focus={null} className={isDesktop ? 'h-[calc(100vh-13rem)]' : 'h-[75vh]'}
-        popover={pick && <PickPopover id={id} pick={pick} onClose={() => setPick(null)} onCommented={refresh} />} />
+      {text.trim() || proposed
+        ? <Viewer title={title} src={`/api/application/doc/html?id=${enc(id)}&doc=${doc}&rev=${rev}`} pick={pick} setPick={setPick}
+            focus={null} className={isDesktop ? 'h-[calc(100vh-13rem)]' : 'h-[75vh]'}
+            popover={pick && <PickPopover id={id} pick={pick} onClose={() => setPick(null)} onCommented={refresh} />} />
+        : <EmptyHint icon={MessageSquarePlusIcon} title={`No ${name} yet`}
+            description={doc === 'answers' ? 'Add the application form’s questions, then Answer with Claude.' : undefined} />}
     </div>
   )
   const side = (
     <div className="flex min-w-0 flex-col gap-3">
+      {before}
       <AskClaude id={id} r={r} revise={revise} busy={busy} />
       {r.web_facts.length > 0 && (
         <section className="flex flex-col gap-1.5 rounded-xl border p-3">
@@ -407,10 +427,10 @@ function LetterReview({ id, text, r, rev, refresh, revise, busy }: {
       <Collapsible open={editing} onOpenChange={setEditing} className="rounded-xl border p-3">
         <CollapsibleTrigger className="group flex w-full items-center gap-1 text-left text-sm font-medium">
           <ChevronDownIcon className="size-4 transition-transform group-data-[state=open]:rotate-180" />Edit by hand
-          {r.letter_proposed && <span className="pl-1 text-xs font-normal text-muted-foreground">the current letter, without the proposed changes</span>}
+          {proposed && <span className="pl-1 text-xs font-normal text-muted-foreground">the current {name}, without the proposed changes</span>}
         </CollapsibleTrigger>
         <CollapsibleContent className="pt-2">
-          <FileEditor key={text} id={id} name="cover-letter.md" text={text} onSaved={refresh} />
+          <FileEditor key={text} id={id} name={`${doc}.md`} text={text} onSaved={refresh} />
         </CollapsibleContent>
       </Collapsible>
     </div>
@@ -422,6 +442,50 @@ function LetterReview({ id, text, r, rev, refresh, revise, busy }: {
       <div className="sticky top-4">{viewer}</div>
       {side}
     </div>
+  )
+}
+
+// The application form's questions, one per box; a limit stated in a question ("max 200 words") is
+// kept to. Answer with Claude saves them and asks the drafting session for the answers.
+function Questions({ id, r, revise, busy, hasAnswers }: {
+  id: string; r: Review; revise: JobLike; busy: boolean; hasAnswers: boolean
+}) {
+  const qc = useQueryClient()
+  const [qs, setQs] = useState(r.questions.length ? r.questions : [''])
+  const saved = r.questions.join('\n'), dirty = qs.filter(q => q.trim()).join('\n') !== saved
+  const set = (i: number, v: string) => setQs(qs.map((q, j) => (j === i ? v : q)))
+
+  async function save() {
+    await api('/api/application/questions', { id, questions: qs })
+    await qc.invalidateQueries({ queryKey: ['review', id] })
+  }
+  async function answer() {
+    if (dirty) await save()
+    revise.start('/api/revise', { id, instruction: hasAnswers
+      ? 'Answer the application questions again: new or changed questions get new answers; keep the others.'
+      : 'Answer the application questions.' }).catch(() => {})
+  }
+  return (
+    <section className="flex flex-col gap-2 rounded-xl border p-3">
+      <h3 className="text-sm font-medium">Questions</h3>
+      <p className="text-xs text-muted-foreground">From the application form, one per box. Put any limit in the question, e.g. “(max 200 words)”.</p>
+      {qs.map((q, i) => (
+        <div key={i} className="flex items-start gap-1.5">
+          <span className="tabular pt-2 text-xs text-muted-foreground">{i + 1}.</span>
+          <Textarea value={q} onChange={e => set(i, e.target.value)} rows={2} className="min-h-0 text-base md:text-sm"
+            placeholder="e.g. Why do you want to join us? (max 150 words)" />
+          <Button size="icon-sm" variant="ghost" aria-label="Remove question" disabled={qs.length === 1 && !q}
+            onClick={() => setQs(qs.length === 1 ? [''] : qs.filter((_, j) => j !== i))}><Trash2Icon /></Button>
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" onClick={() => setQs([...qs, ''])}><PlusIcon />Add question</Button>
+        {dirty && <Button size="sm" variant="outline" onClick={() => void save().then(() => toast('Questions saved', 'success'))}>Save</Button>}
+        <Button size="sm" className="ml-auto" disabled={busy || !qs.some(q => q.trim())} onClick={() => void answer()}>
+          <SendIcon />{hasAnswers ? 'Answer again' : 'Answer with Claude'}
+        </Button>
+      </div>
+    </section>
   )
 }
 
@@ -531,7 +595,8 @@ function AskClaude({ id, r, revise, busy }: { id: string; r: Review; revise: Job
               ? <p key={i} className="rounded-lg bg-muted/60 p-2"><span className="font-medium">You: </span>
                   {[...(t.comments ?? []).map(c => `“${c.quote.slice(0, 60)}”: ${c.text}`), t.instruction].filter(Boolean).join(' · ')}</p>
               : <p key={i} className="p-2"><span className="font-medium">Claude: </span>{t.reply}
-                  {t.cover_letter && <span className="text-muted-foreground"> (cover letter updated)</span>}
+                  {t.cover_letter && <span className="text-muted-foreground"> (cover letter proposed)</span>}
+                  {t.answers && <span className="text-muted-foreground"> (answers proposed)</span>}
                   {t.style_notes ? <span className="text-muted-foreground"> ({t.style_notes} writing-style suggestion{t.style_notes === 1 ? '' : 's'})</span> : null}
                   {t.unbacked?.length ? <span className="text-amber-700 dark:text-amber-400"> Check {t.unbacked.join(', ')} in the letter.</span> : null}</p>)}
           </CollapsibleContent>

@@ -224,7 +224,7 @@ def test_comments_go_back_to_the_same_session(env):  # noqa: F811
     # A comment on the letter: Claude gets the letter as it now reads and is asked for the whole of it.
     assert '[cover letter] "I am writing": Warmer opening' in sent["user"]
     assert "<cover_letter>\nDear team,\nI am writing, edited by hand.\n</cover_letter>" in sent["user"]
-    assert "comments on the cover letter ask for one" in sent["user"]
+    assert "comments on the cover letter ask for a new cover_letter" in sent["user"]
     assert out["reply"] == "Rewrote the workshops line."
 
     r = client.get("/api/application/review", params={"id": "mcf:0"}).json()
@@ -381,21 +381,21 @@ def test_a_revised_letter_waits_as_a_proposal(env):  # noqa: F811
         return {**res, "cover_letter": new} if a[2] is applications.REVISE_SCHEMA else res
     client.post("/api/application/comment", json={"id": "mcf:0", "ref": "cover-letter", "quote": "build agents",
                                                    "text": "Say which"})
-    html_ = client.get("/api/application/letter/html", params={"id": "mcf:0"}).text
+    html_ = client.get("/api/application/doc/html", params={"id": "mcf:0", "doc": "cover-letter"}).text
     assert '<span class="commented">build agents.</span>' in html_ and 'data-ref="cover-letter"' in html_
     applications.revise_application(cfg, store, "mcf:0", call=revising)
     assert calls[-1]["tools"] == ("WebSearch",)
     assert (out / "cover-letter.md").read_text() == letter  # unchanged until accepted
-    assert client.get("/api/application/review", params={"id": "mcf:0"}).json()["letter_proposed"] is True
-    html_ = client.get("/api/application/letter/html", params={"id": "mcf:0"}).text
+    assert client.get("/api/application/review", params={"id": "mcf:0"}).json()["proposed"]["cover-letter"] is True
+    html_ = client.get("/api/application/doc/html", params={"id": "mcf:0", "doc": "cover-letter"}).text
     assert '<del class="d">agents.</del><ins class="a">agent platforms people use.</ins>' in html_
 
     applications.revise_application(cfg, store, "mcf:0", "Shorter", call=fake)  # no new letter: still waiting
     assert "<proposed_cover_letter>\n" + new.strip() in calls[-1]["user"]
-    assert client.post("/api/application/letter", json={"id": "mcf:0", "action": "accept"}).status_code == 200
-    assert (out / "cover-letter.md").read_text() == new and not (out / applications.LETTER_PROPOSED).exists()
+    assert client.post("/api/application/doc", json={"id": "mcf:0", "doc": "cover-letter", "action": "accept"}).status_code == 200
+    assert (out / "cover-letter.md").read_text() == new and not (out / "cover-letter.proposed.md").exists()
     assert list(out.glob("cover-letter.*.bak.md"))  # the old one is kept
-    assert client.post("/api/application/letter", json={"id": "mcf:0", "action": "reject"}).status_code == 404
+    assert client.post("/api/application/doc", json={"id": "mcf:0", "doc": "cover-letter", "action": "reject"}).status_code == 404
 
 
 def test_draft_may_search_the_web_and_lists_what_it_found(env):  # noqa: F811
@@ -430,3 +430,37 @@ def test_cli_allows_only_the_named_tools(monkeypatch):
     classify.run_claude_cli("s", "u", {}, "m", "low", 1, tools=("WebSearch",))
     assert seen[0][seen[0].index("--tools") + 1] == "" and "--allowedTools" not in seen[0]
     assert seen[1][seen[1].index("--tools") + 1] == "WebSearch" and "--allowedTools" in seen[1]
+
+
+def test_questions_get_answers_reviewed_like_the_letter(env):  # noqa: F811
+    cfg, client = env
+    store, calls, fake = _drafted(cfg)
+    out = applications.app_dir(cfg, "mcf:0")
+    qs = ["Why Acme? (max 100 words)", "  ", "Your notice period?"]
+    assert client.post("/api/application/questions", json={"id": "mcf:0", "questions": qs}).json()["questions"] \
+        == ["Why Acme? (max 100 words)", "Your notice period?"]
+    first = "**1. Why Acme? (max 100 words)**\n\nI build agents.\n\n**2. Your notice period?**\n\nOne month."
+    second = first.replace("One month.", "Two months.")
+    answering = lambda text: lambda *a, **kw: {**fake(*a, **kw), "answers": text}  # noqa: E731
+
+    applications.revise_application(cfg, store, "mcf:0", "Answer the questions", call=answering(first))
+    sent = calls[-1]["user"]
+    assert "<questions>\n1. Why Acme? (max 100 words)\n2. Your notice period?\n</questions>" in sent
+    assert "Keep to any word or character limit" in sent
+    assert (out / "answers.md").read_text() == first + "\n"  # the first answers: nothing to compare against
+    assert client.get("/api/application", params={"id": "mcf:0"}).json()["answers.md"] == first + "\n"
+
+    client.post("/api/application/comment", json={"id": "mcf:0", "ref": "answers", "quote": "One month.",
+                                                   "text": "It is two"})
+    html_ = client.get("/api/application/doc/html", params={"id": "mcf:0", "doc": "answers"}).text
+    assert 'data-ref="answers"' in html_ and '<span class="commented">One month.</span>' in html_
+    applications.revise_application(cfg, store, "mcf:0", call=answering(second))
+    sent = calls[-1]["user"]
+    assert '[answers to the application questions] "One month.": It is two' in sent
+    assert "<answers>\n" + first in sent and "ask for a new answers" in sent
+    review = client.get("/api/application/review", params={"id": "mcf:0"}).json()
+    assert review["proposed"] == {"cover-letter": False, "answers": True}
+    html_ = client.get("/api/application/doc/html", params={"id": "mcf:0", "doc": "answers"}).text
+    assert '<del class="d">One</del><ins class="a">Two</ins> <del class="d">month.</del><ins class="a">months.</ins>' in html_
+    client.post("/api/application/doc", json={"id": "mcf:0", "doc": "answers", "action": "reject"})
+    assert (out / "answers.md").read_text() == first + "\n" and list(out.glob("answers.*.rejected.md"))

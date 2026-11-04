@@ -159,6 +159,7 @@ export type ReviewComment = { id: string; ref: string; quote: string; text: stri
 // A lasting preference Claude noticed in your comments, for writing-style.md once you accept it.
 export type StyleNote = { id: string; scope: 'both' | 'resume' | 'cover_letter'; note: string }
 export type Turn = { role: 'draft' | 'you' | 'claude'; at: string; changes?: number; comments?: ReviewComment[]
-  instruction?: string; reply?: string; cover_letter?: boolean; unbacked?: string[]; style_notes?: number }
+  instruction?: string; reply?: string; cover_letter?: boolean; answers?: boolean; unbacked?: string[]; style_notes?: number }
 export type Review = { changes: ResumeChange[]; comments: ReviewComment[]; style_notes: StyleNote[]; turns: Turn[]
-  session: boolean; tailored: boolean; letter_proposed: boolean; web_facts: { fact: string; url: string }[] }
+  session: boolean; tailored: boolean; proposed: Record<'cover-letter' | 'answers', boolean>; questions: string[]
+  web_facts: { fact: string; url: string }[] }

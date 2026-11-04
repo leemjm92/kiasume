@@ -639,10 +639,12 @@ def letter_html(md: str) -> str:
 _TOKEN = re.compile(r"\n|[^\S\n]+|\S+")
 
 
-def letter_review_html(md: str, proposed: str | None = None, quotes: list[str] | tuple[str, ...] = ()) -> str:
-    """The letter as the review view, like the resume's: a proposed letter as word-level changes
-    over the current one (red = removed, green = added), the text comments quote highlighted, and
-    the same click and highlight script. Every paragraph is a comment target, ref "cover-letter"."""
+def doc_review_html(md: str, proposed: str | None = None, quotes: list[str] | tuple[str, ...] = (),
+                    ref: str = "cover-letter") -> str:
+    """A letter-like document (the cover letter, the answers) as the review view, like the resume's:
+    a proposed version as word-level changes over the current one (red = removed, green = added),
+    the text comments quote highlighted, and the same click and highlight script. Every paragraph
+    is a comment target with the given ref."""
     cur = _letter_blocks(md)
     new = _letter_blocks(proposed) if proposed is not None else cur
     plain = lambda ls: "\n".join(ln.replace("**", "") for ln in ls)  # noqa: E731
@@ -707,4 +709,4 @@ def letter_review_html(md: str, proposed: str | None = None, quotes: list[str] |
         quote = " ".join("".join(t for t, ch in toks if ch != "d" or cls == "blk-del").split())
         attrs = (f' class="{cls}"' if cls else "") + f' data-quote="{html.escape(quote)}"'
         out.append((kind, f"<li{attrs}>{inner}</li>" if kind == "li" else f"<p{attrs}>{inner}</p>"))
-    return _letter_page(f'<div data-ref="cover-letter">{_join_blocks(out)}</div>', review=True)
+    return _letter_page(f'<div data-ref="{html.escape(ref)}">{_join_blocks(out)}</div>', review=True)
