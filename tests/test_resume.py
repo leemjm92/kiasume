@@ -125,6 +125,24 @@ def test_pdf_endpoint_names_the_file(env, monkeypatch):  # noqa: F811
     assert resume.pdf_name({"basics": {"name": "Mélvin Lee"}}, "Ácme/Co") == "Mlvin Lee Resume - cmeCo.pdf"
 
 
+def test_letter_and_resume_in_one_pdf(env, monkeypatch):  # noqa: F811
+    import pymupdf
+    cfg, client = env
+
+    def fake(html_, page):  # one page saying what it is and its format
+        with pymupdf.open() as doc:
+            doc.new_page().insert_text((72, 72), f"{'letter' if 'Dear' in html_ else 'resume'} {page}")
+            return doc.tobytes()
+    monkeypatch.setattr("jobs_filter.web.server.resume.render_pdf", fake)
+    assert client.get("/api/application/pdf", params={"id": "mcf:0"}).status_code == 404  # no letter yet
+    _drafted(cfg)
+    (applications.app_dir(cfg, "mcf:0") / "cover-letter.md").write_text("Dear Acme,\n\nHello.\n")
+    r = client.get("/api/application/pdf", params={"id": "mcf:0", "page": "free"})
+    assert 'filename="Alex Cover Letter and Resume - Acme.pdf"' in r.headers["content-disposition"]
+    with pymupdf.open(stream=r.content, filetype="pdf") as doc:
+        assert [p.get_text().strip() for p in doc] == ["letter a4", "resume free"]
+
+
 def _drafted(cfg):
     store = Store(Path(cfg["run"]["db_path"]))
     store.set_label("mcf:0", "applied", None, "admin")

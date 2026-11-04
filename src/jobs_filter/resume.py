@@ -565,6 +565,16 @@ def pdf_name(data: dict[str, Any], company: str | None = None, kind: str = "Resu
     return f"{name} {kind}{tail}.pdf"
 
 
+def join_pdfs(pdfs: list[bytes]) -> bytes:
+    """One PDF of the given ones' pages, in order (a cover letter, then the resume)."""
+    import pymupdf
+    with pymupdf.open() as out:
+        for pdf in pdfs:
+            with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+                out.insert_pdf(doc)
+        return out.tobytes()
+
+
 # -- cover letters ------------------------------------------------------------------------------
 
 def letter_html(md: str) -> str:

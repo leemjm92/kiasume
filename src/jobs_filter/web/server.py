@@ -987,6 +987,22 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         return Response(pdf, media_type="application/pdf",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
+    @app.get("/api/application/pdf", response_class=Response)
+    def letter_and_resume_pdf(id: str, page: str = "a4", m: Me = Depends(me), s: Store = Depends(store)) -> Response:
+        """The cover letter (A4), then the posting's resume in the chosen page format, as one PDF."""
+        if page not in resume.PAGES:
+            raise HTTPException(400, f"page must be one of {resume.PAGES}")
+        row = s.get(id, m.id)
+        letter = applications.app_dir(m.cfg, id) / "cover-letter.md"
+        if row is None or not letter.exists():
+            raise HTTPException(404, "this posting has no drafted cover letter")
+        data = load_resume(m, id)
+        pdf = resume.join_pdfs([resume.render_pdf(resume.letter_html(letter.read_text()), "a4"),
+                                resume.render_pdf(resume.render_html(data, page, resume.photo_path(m.cfg)), page)])
+        name = resume.pdf_name(data, row["company"], "Cover Letter and Resume")
+        return Response(pdf, media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
     # Server-side jobs (progress streams): only for logged-in users.
     app.include_router(jobs.router, prefix="/api/jobs", dependencies=[Depends(me)])
 

@@ -120,7 +120,7 @@ export function ApplicationPage({ id, me }: { id: string; me: Me }) {
           <TabsTrigger value="notes.md" disabled={!drafted}>Notes & checks</TabsTrigger>
         </TabsList>
         <TabsContent value="resume">
-          <ResumeReview id={id} company={d.company} r={r} rev={rev} refresh={refresh} revise={revise} busy={busy} />
+          <ResumeReview id={id} company={d.company} hasLetter={d.has_letter} r={r} rev={rev} refresh={refresh} revise={revise} busy={busy} />
         </TabsContent>
         <TabsContent value="cover-letter.md">
           {files.data?.['cover-letter.md'] != null
@@ -203,8 +203,8 @@ function AdditionalInfo({ d }: { d: PostingDetail }) {
 
 type JobLike = ReturnType<typeof useJob<{ type: string; reply?: string }>>
 
-function ResumeReview({ id, company, r, rev, refresh, revise, busy }: {
-  id: string; company: string | null; r: Review; rev: number; refresh: () => void; revise: JobLike; busy: boolean
+function ResumeReview({ id, company, hasLetter, r, rev, refresh, revise, busy }: {
+  id: string; company: string | null; hasLetter: boolean; r: Review; rev: number; refresh: () => void; revise: JobLike; busy: boolean
 }) {
   const isDesktop = useIsDesktop()
   const [page, setPage] = useState<Page>(() => (localStorage.getItem('jf-resume-page') as Page | null) ?? 'a4')
@@ -236,6 +236,11 @@ function ResumeReview({ id, company, r, rev, refresh, revise, busy }: {
         <Button size="sm" variant="outline" asChild title="Your resume for this posting, without pending changes">
           <a href={pdfHref}><DownloadIcon />PDF</a>
         </Button>
+        {hasLetter && (
+          <Button size="sm" variant="outline" asChild title="The cover letter (A4), then this resume as shown, in one PDF">
+            <a href={`/api/application/pdf?id=${enc(id)}&page=${page}`}><DownloadIcon />Letter + resume</a>
+          </Button>
+        )}
       </div>
       <Viewer src={`/api/application/review/html?id=${enc(id)}&page=${page}&rev=${rev}`} pick={pick} setPick={setPick}
         focus={focus} className={isDesktop ? 'h-[calc(100vh-13rem)]' : 'h-[75vh]'}
