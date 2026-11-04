@@ -1,6 +1,7 @@
 // One posting's application (/apply/<id>): draft, then review the proposed resume changes on the
 // rendered resume itself (red = removed, green = added), accept or reject them one by one or all
-// at once, comment on any line and send comments back to the Claude session that wrote the draft.
+// at once, comment on any line or highlighted text and send comments back to the Claude session that
+// wrote the draft. The cover letter works the same way: highlight text in it to comment.
 // The manual editor sits beside the review, open by default. Discard draft moves the work to a backup
 // folder: either just the resume copy (with its changes and the Claude session) or everything.
 // Applied (with or without a draft) records the application and keeps a PDF of what was sent.
@@ -38,6 +39,8 @@ import type { PostingDetail, ResumeChange, Review } from '@/lib/types'
 type Page = 'a4' | 'free'
 type Pick = { ref: string; quote: string; change: string | null; x: number; y: number; w: number }
 const enc = encodeURIComponent
+const LETTER_REF = 'cover-letter'  // a comment's ref when it is on the cover letter (applications.LETTER_REF)
+const refText = (ref: string) => (ref === LETTER_REF ? 'Cover letter' : ref)
 
 export function ApplicationPage({ id, me }: { id: string; me: Me }) {
   const qc = useQueryClient()
@@ -119,13 +122,16 @@ export function ApplicationPage({ id, me }: { id: string; me: Me }) {
         <TabsContent value="resume">
           <ResumeReview id={id} company={d.company} r={r} rev={rev} refresh={refresh} revise={revise} busy={busy} />
         </TabsContent>
-        {(['cover-letter.md', 'notes.md'] as const).map(name => (
-          <TabsContent key={name} value={name}>
-            {files.data?.[name] != null
-              ? <FileEditor key={files.data[name]} id={id} name={name} text={files.data[name]} />
-              : <Skeleton className="h-64" />}
-          </TabsContent>
-        ))}
+        <TabsContent value="cover-letter.md">
+          {files.data?.['cover-letter.md'] != null
+            ? <LetterReview id={id} text={files.data['cover-letter.md']} r={r} refresh={refresh} revise={revise} busy={busy} />
+            : <Skeleton className="h-64" />}
+        </TabsContent>
+        <TabsContent value="notes.md">
+          {files.data?.['notes.md'] != null
+            ? <FileEditor key={files.data['notes.md']} id={id} name="notes.md" text={files.data['notes.md']} />
+            : <Skeleton className="h-64" />}
+        </TabsContent>
       </Tabs>
     </Shell>
   )
@@ -219,7 +225,8 @@ function ResumeReview({ id, company, r, rev, refresh, revise, busy }: {
     <div className="flex min-h-0 flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">
-          {r.changes.length ? 'Click a change to accept or reject it, or any line to comment.' : 'Click any line to comment on it.'}
+          {r.changes.length ? 'Click a change to accept or reject it; click a line or highlight text to comment.'
+            : 'Click a line or highlight text to comment on it.'}
         </span>
         <ToggleGroup type="single" variant="outline" size="sm" value={page} className="ml-auto"
           onValueChange={p => { if (p === 'a4' || p === 'free') { localStorage.setItem('jf-resume-page', p); setPage(p) } }}>
@@ -323,7 +330,7 @@ function PickPopover({ id, pick, change, onDecide, onClose, onCommented }: {
     <div className="flex flex-col gap-2 rounded-xl border bg-popover p-3 text-sm text-popover-foreground shadow-lg"
       onKeyDown={e => { if (e.key === 'Escape') onClose() }}>
       <div className="flex items-start gap-2">
-        <p className="line-clamp-2 flex-1 text-xs text-muted-foreground">{pick.ref && <span className="font-medium">{pick.ref} · </span>}{pick.quote}</p>
+        <p className="line-clamp-2 flex-1 text-xs text-muted-foreground">{pick.ref && <span className="font-medium">{refText(pick.ref)} · </span>}{pick.quote}</p>
         <Button size="icon-sm" variant="ghost" aria-label="Close" onClick={onClose}><XIcon /></Button>
       </div>
       {change && (
@@ -340,6 +347,90 @@ function PickPopover({ id, pick, change, onDecide, onClose, onCommented }: {
       <div><Button size="sm" variant="outline" disabled={!text.trim()} onClick={() => void add()}><MessageSquarePlusIcon />Add comment</Button></div>
     </div>
   )
+}
+
+// The cover letter as a page: highlight any text to comment on it. Its comments join the resume's in
+// Ask Claude, so one send revises both; commented text stays highlighted until then. Edit by hand below.
+function LetterReview({ id, text, r, refresh, revise, busy }: {
+  id: string; text: string; r: Review; refresh: () => void; revise: JobLike; busy: boolean
+}) {
+  const isDesktop = useIsDesktop()
+  const page = useRef<HTMLDivElement>(null)
+  const [pick, setPick] = useState<Pick | null>(null)
+  const [editing, setEditing] = usePersistedOpen('jf-letter-editor-open', false)
+
+  // From the highlighted text, if it is in the letter. Never closes: focusing the comment box clears it.
+  const select = useCallback(() => {
+    const el = page.current, sel = getSelection()
+    const quote = sel && !sel.isCollapsed ? sel.toString().replace(/\s+/g, ' ').trim() : ''
+    if (!el || !quote || !el.contains(sel!.anchorNode)) return
+    const box = el.getBoundingClientRect(), at = sel!.getRangeAt(0).getBoundingClientRect()
+    const x = Math.max(4, Math.min(at.left - box.left, el.clientWidth - 324))  // the popover stays on the page
+    setPick({ ref: LETTER_REF, quote, change: null, x, y: at.bottom - box.top, w: at.width })
+  }, [])
+  // Touch screens adjust a selection with handles, without a pointerup on the page.
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>
+    const onChange = () => { clearTimeout(t); t = setTimeout(select, 400) }
+    document.addEventListener('selectionchange', onChange)
+    return () => { clearTimeout(t); document.removeEventListener('selectionchange', onChange) }
+  }, [select])
+
+  const quotes = r.comments.filter(c => c.ref === LETTER_REF).map(c => c.quote)
+  const letter = (
+    <div className="flex min-w-0 flex-col gap-2">
+      <span className="text-xs text-muted-foreground">Highlight any text to comment on it for Claude.</span>
+      <div className="relative">
+        <div ref={page} onPointerUp={() => setTimeout(() => {
+            if (getSelection()?.isCollapsed) setPick(null)
+            else select()
+          })}
+          className="whitespace-pre-wrap rounded-lg border bg-card p-6 text-sm leading-relaxed selection:bg-sure/25 sm:p-8">
+          {highlight(text.trim(), quotes)}
+        </div>
+        {pick && (
+          <div className="absolute z-10 w-80" style={{ left: pick.x, top: pick.y + 6 }}>
+            <PickPopover id={id} pick={pick} onDecide={async () => {}} onClose={() => setPick(null)}
+              onCommented={() => { getSelection()?.removeAllRanges(); refresh() }} />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+  const side = (
+    <div className="flex min-w-0 flex-col gap-3">
+      <AskClaude id={id} r={r} revise={revise} busy={busy} />
+      <Collapsible open={editing} onOpenChange={setEditing} className="rounded-xl border p-3">
+        <CollapsibleTrigger className="group flex w-full items-center gap-1 text-left text-sm font-medium">
+          <ChevronDownIcon className="size-4 transition-transform group-data-[state=open]:rotate-180" />Edit by hand
+        </CollapsibleTrigger>
+        <CollapsibleContent className="pt-2"><FileEditor key={text} id={id} name="cover-letter.md" text={text} /></CollapsibleContent>
+      </Collapsible>
+    </div>
+  )
+
+  if (!isDesktop) return <div className="flex flex-col gap-4">{letter}{side}</div>
+  return <div className="grid grid-cols-[minmax(0,1fr)_minmax(380px,480px)] items-start gap-4">{letter}{side}</div>
+}
+
+// The letter with each commented quote marked (its first match; whitespace may differ).
+function highlight(text: string, quotes: string[]): React.ReactNode[] {
+  const spans: [number, number][] = []
+  for (const q of quotes) {
+    const words = q.split(' ').filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    const m = words.length ? new RegExp(words.join('\\s+')).exec(text) : null
+    if (m) spans.push([m.index, m.index + m[0].length])
+  }
+  spans.sort((a, b) => a[0] - b[0])
+  const out: React.ReactNode[] = []
+  let at = 0
+  for (const [from, to] of spans) {
+    if (from < at) continue  // overlaps the one before
+    out.push(text.slice(at, from), <mark key={from} className="rounded-sm bg-yellow-500/20 text-inherit">{text.slice(from, to)}</mark>)
+    at = to
+  }
+  out.push(text.slice(at))
+  return out
 }
 
 function ChangeList({ changes, onDecide, onFocus }: {
@@ -416,7 +507,7 @@ function AskClaude({ id, r, revise, busy }: { id: string; r: Review; revise: Job
       {r.comments.map(c => (
         <div key={c.id} className="flex items-start gap-2 rounded-lg bg-yellow-500/10 p-2 text-xs">
           <div className="min-w-0 flex-1">
-            {c.quote && <p className="line-clamp-2 text-muted-foreground">{c.ref && `${c.ref} · `}“{c.quote}”</p>}
+            {c.quote && <p className="line-clamp-2 text-muted-foreground">{c.ref && `${refText(c.ref)} · `}“{c.quote}”</p>}
             <p>{c.text}</p>
           </div>
           <Button size="icon-sm" variant="ghost" aria-label="Delete comment" onClick={() => void remove(c.id)}><Trash2Icon /></Button>

@@ -189,8 +189,12 @@ def test_comments_go_back_to_the_same_session(env):  # noqa: F811
     assert client.post("/api/revise", json={"id": "mcf:0"}).status_code == 400  # nothing to send
     c = client.post("/api/application/comment", json={"id": "mcf:0", "ref": "experience.1",
                                                        "quote": "Ran workshops & demos", "text": "How many?"}).json()
+    client.post("/api/application/comment", json={"id": "mcf:0", "ref": "cover-letter",
+                                                   "quote": "I am writing", "text": "Warmer opening"})
     client.post("/api/application/comment", json={"id": "mcf:0", "text": "drop me"})
-    second = client.get("/api/application/review", params={"id": "mcf:0"}).json()["comments"][1]["id"]
+    second = client.get("/api/application/review", params={"id": "mcf:0"}).json()["comments"][2]["id"]
+    letter = applications.app_dir(cfg, "mcf:0") / "cover-letter.md"
+    letter.write_text("Dear team,\nI am writing, edited by hand.\n")
     client.post("/api/application/comment/delete", json={"id": "mcf:0", "comment_id": second})
 
     out = applications.revise_application(cfg, store, "mcf:0", "Keep it to one page", call=fake)
@@ -199,6 +203,10 @@ def test_comments_go_back_to_the_same_session(env):  # noqa: F811
     assert sent["system"] == calls[0]["system"]  # same system prompt as the draft
     assert '[experience.1] "Ran workshops & demos": How many?' in sent["user"] and "drop me" not in sent["user"]
     assert "Keep it to one page" in sent["user"] and "<pending_changes>" in sent["user"]
+    # A comment on the letter: Claude gets the letter as it now reads and is asked for the whole of it.
+    assert '[cover letter] "I am writing": Warmer opening' in sent["user"]
+    assert "<cover_letter>\nDear team,\nI am writing, edited by hand.\n</cover_letter>" in sent["user"]
+    assert "comments on the cover letter ask for one" in sent["user"]
     assert out["reply"] == "Rewrote the workshops line."
 
     r = client.get("/api/application/review", params={"id": "mcf:0"}).json()

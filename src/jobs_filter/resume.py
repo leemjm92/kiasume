@@ -516,8 +516,17 @@ section.will-hide{opacity:.5;text-decoration:line-through}
 REVIEW_SCRIPT = """<script>
 document.addEventListener('click', e => {
   if (e.target.closest('a')) e.preventDefault()
-  const t = e.target.closest('[data-quote]')
   document.querySelectorAll('.picked').forEach(x => x.classList.remove('picked'))
+  // Highlighted text: a comment on exactly that, on the item it sits in.
+  const sel = getSelection(), text = sel && !sel.isCollapsed ? sel.toString().replace(/\s+/g, ' ').trim() : ''
+  if (text) {
+    const range = sel.getRangeAt(0), n = range.commonAncestorContainer, r = range.getBoundingClientRect()
+    const it = (n.nodeType === 1 ? n : n.parentElement).closest('[data-ref]')
+    parent.postMessage({ type: 'jf-pick', ref: it ? it.dataset.ref : '', quote: text, change: null,
+      x: r.left, y: r.bottom, w: r.width }, location.origin)
+    return
+  }
+  const t = e.target.closest('[data-quote]')
   if (!t) { parent.postMessage({ type: 'jf-pick', ref: null }, location.origin); return }
   t.classList.add('picked')
   const ch = e.target.closest('[data-change]'), it = t.closest('[data-ref]'), r = t.getBoundingClientRect()
