@@ -1,5 +1,5 @@
-// One posting: Haiku's verdict first, then the facts, then the posting text. When the pane is wide
-// (a desktop monitor) the posting text opens in a second column beside the analysis.
+// One posting: the posting text first, then Haiku's verdict, both open. When the pane is wide
+// (a desktop monitor) the analysis sits in a second column beside the posting text.
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDownIcon, ExternalLinkIcon, TriangleAlertIcon } from 'lucide-react'
 import { EmptyHint } from '@/components/kit'
@@ -7,8 +7,6 @@ import { Badge } from '@/components/ui/badge'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api } from '@/lib/api'
-import { useMediaQuery } from '@/hooks/use-media-query'
-import { usePersistedOpen } from '@/hooks/use-persisted-open'
 import { cn } from '@/lib/utils'
 import { FIT_LABEL, FIT_TONE, ROLE_TEXT, SOURCE_SHORT, type PostingDetail } from '@/lib/types'
 import { ApplicationPanel } from './ApplicationPanel'
@@ -19,8 +17,6 @@ const REMOTE_TEXT: Record<string, string> = {
 }
 
 export function Detail({ id, onMarked, sticky }: { id: string; onMarked: (next: boolean) => void; sticky: boolean }) {
-  const [analysisOpen, setAnalysisOpen] = usePersistedOpen('jf-analysis-open', true)
-  const wide = useMediaQuery('(min-width: 1536px)')  // matches 2xl, where the pane gets two columns
   const q = useQuery({ queryKey: ['posting', id], queryFn: () => api<PostingDetail>(`/api/posting?id=${encodeURIComponent(id)}`),
     refetchInterval: q => (q.state.data?.draft_job ? 5000 : false) })  // a background draft: show when it lands
   if (q.error) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load this posting" description={String(q.error)} />
@@ -47,9 +43,18 @@ export function Detail({ id, onMarked, sticky }: { id: string; onMarked: (next: 
       {!sticky && <MarkBar key={d.id} d={d} onMarked={onMarked} sticky={false} />}
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 @5xl:grid-cols-2 @5xl:gap-8">
+        <Collapsible key={d.id} defaultOpen>
+          <CollapsibleTrigger className="group flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+            <ChevronDownIcon className="size-4 transition-transform group-data-[state=open]:rotate-180" />Posting text
+          </CollapsibleTrigger>
+          <CollapsibleContent className="pt-2">
+            <p className="whitespace-pre-wrap rounded-lg bg-muted/60 p-3 text-sm leading-relaxed">{d.description || 'No description stored.'}</p>
+          </CollapsibleContent>
+        </Collapsible>
+
         <div className="flex min-w-0 flex-col gap-5">
           {v && (
-            <Collapsible open={analysisOpen} onOpenChange={setAnalysisOpen}>
+            <Collapsible key={d.id} defaultOpen>
               <CollapsibleTrigger className="group flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
                 <ChevronDownIcon className="size-4 transition-transform group-data-[state=open]:rotate-180" />Haiku's analysis
               </CollapsibleTrigger>
@@ -76,14 +81,6 @@ export function Detail({ id, onMarked, sticky }: { id: string; onMarked: (next: 
           <ApplicationPanel d={d} />
         </div>
 
-        <Collapsible key={String(wide)} defaultOpen={wide}>
-          <CollapsibleTrigger className="group flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-            <ChevronDownIcon className="size-4 transition-transform group-data-[state=open]:rotate-180" />Posting text
-          </CollapsibleTrigger>
-          <CollapsibleContent className="pt-2">
-            <p className="whitespace-pre-wrap rounded-lg bg-muted/60 p-3 text-sm leading-relaxed">{d.description || 'No description stored.'}</p>
-          </CollapsibleContent>
-        </Collapsible>
       </div>
 
       {/* Phones: last in the sheet so it stays pinned to the bottom while you read. */}
