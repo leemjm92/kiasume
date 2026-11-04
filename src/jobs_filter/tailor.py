@@ -222,7 +222,9 @@ def _lines_html(old: str, new: str, ref: str, owner: dict[str, str], changes: li
         return mine[0]["id"] if mine else ""
 
     def attrs(text: str, cls: str = "", change: str = "") -> str:
-        classes = " ".join(x for x in (cls, "commented" if (ref, _norm(text)) in commented else "") if x)
+        line = _norm(text)  # a comment on part of the line (highlighted text) marks the line too
+        marked = any(r == ref and q and q in line for r, q in commented)
+        classes = " ".join(x for x in (cls, "commented" if marked else "") if x)
         return ((f' class="{classes}"' if classes else "") + (f' data-change="{change}"' if change else "")
                 + f' data-quote="{html.escape(block_text(text))}"')
 

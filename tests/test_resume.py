@@ -367,3 +367,66 @@ def test_style_notes_suggested_on_revise_are_filed_by_scope(env):  # noqa: F811
     assert "these replace the earlier ones" in calls[-1]["user"] and "Personal AI Tutor" in calls[-1]["user"]
     applications.add_style_note(cfg, "cover_letter", "Sign as Alex Tan.")  # into its existing section
     assert "## Cover letter only\n- Never open with “I am writing to”.\n- Sign as Alex Tan.\n\n## Resume and" in style.read_text()
+
+
+def test_a_revised_letter_waits_as_a_proposal(env):  # noqa: F811
+    cfg, client = env
+    store, calls, fake = _drafted(cfg)
+    out = applications.app_dir(cfg, "mcf:0")
+    letter = (out / "cover-letter.md").read_text()
+    new = letter.replace("I build agents.", "I build agent platforms people use.")
+
+    def revising(*a, **kw):
+        res = fake(*a, **kw)
+        return {**res, "cover_letter": new} if a[2] is applications.REVISE_SCHEMA else res
+    client.post("/api/application/comment", json={"id": "mcf:0", "ref": "cover-letter", "quote": "build agents",
+                                                   "text": "Say which"})
+    html_ = client.get("/api/application/letter/html", params={"id": "mcf:0"}).text
+    assert '<span class="commented">build agents.</span>' in html_ and 'data-ref="cover-letter"' in html_
+    applications.revise_application(cfg, store, "mcf:0", call=revising)
+    assert calls[-1]["tools"] == ("WebSearch",)
+    assert (out / "cover-letter.md").read_text() == letter  # unchanged until accepted
+    assert client.get("/api/application/review", params={"id": "mcf:0"}).json()["letter_proposed"] is True
+    html_ = client.get("/api/application/letter/html", params={"id": "mcf:0"}).text
+    assert '<del class="d">agents.</del><ins class="a">agent platforms people use.</ins>' in html_
+
+    applications.revise_application(cfg, store, "mcf:0", "Shorter", call=fake)  # no new letter: still waiting
+    assert "<proposed_cover_letter>\n" + new.strip() in calls[-1]["user"]
+    assert client.post("/api/application/letter", json={"id": "mcf:0", "action": "accept"}).status_code == 200
+    assert (out / "cover-letter.md").read_text() == new and not (out / applications.LETTER_PROPOSED).exists()
+    assert list(out.glob("cover-letter.*.bak.md"))  # the old one is kept
+    assert client.post("/api/application/letter", json={"id": "mcf:0", "action": "reject"}).status_code == 404
+
+
+def test_draft_may_search_the_web_and_lists_what_it_found(env):  # noqa: F811
+    cfg, client = env
+    store = Store(Path(cfg["run"]["db_path"]))
+    store.set_label("mcf:0", "applied", None, "admin")
+    facts = [{"fact": "Acme, 8 Jurong Town Hall Road, Singapore 609434", "url": "https://acme.sg/contact"}]
+    calls = []
+
+    def fake(system, user, schema, *a, **kw):
+        calls.append(kw)
+        return {**DRAFT, "web_facts": facts,
+                "cover_letter": "Acme\n8 Jurong Town Hall Road\nSingapore 609434\n\n" + DRAFT["cover_letter"]}
+    out = applications.draft_application(cfg, store, "mcf:0", call=fake)
+    assert calls[0]["tools"] == ("WebSearch",) and applications.load_web_facts(cfg, "mcf:0") == facts
+    notes = (out / "notes.md").read_text()
+    assert "## From web searches" in notes and "https://acme.sg/contact" in notes
+    assert "609434" not in notes.split("## From web searches")[0]  # backed by the search: not flagged
+    assert client.get("/api/application/review", params={"id": "mcf:0"}).json()["web_facts"] == facts
+
+
+def test_cli_allows_only_the_named_tools(monkeypatch):
+    from jobs_filter import classify
+    seen = []
+
+    def run(cmd, **kw):
+        seen.append(cmd)
+        return type("P", (), {"returncode": 0, "stdout": '{"structured_output": {}}', "stderr": ""})()
+    monkeypatch.setattr(classify.shutil, "which", lambda _: "/bin/claude")
+    monkeypatch.setattr(classify.subprocess, "run", run)
+    classify.run_claude_cli("s", "u", {}, "m", "low", 1)
+    classify.run_claude_cli("s", "u", {}, "m", "low", 1, tools=("WebSearch",))
+    assert seen[0][seen[0].index("--tools") + 1] == "" and "--allowedTools" not in seen[0]
+    assert seen[1][seen[1].index("--tools") + 1] == "WebSearch" and "--allowedTools" in seen[1]

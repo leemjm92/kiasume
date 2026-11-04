@@ -161,4 +161,4 @@ export type StyleNote = { id: string; scope: 'both' | 'resume' | 'cover_letter';
 export type Turn = { role: 'draft' | 'you' | 'claude'; at: string; changes?: number; comments?: ReviewComment[]
   instruction?: string; reply?: string; cover_letter?: boolean; unbacked?: string[]; style_notes?: number }
 export type Review = { changes: ResumeChange[]; comments: ReviewComment[]; style_notes: StyleNote[]; turns: Turn[]
-  session: boolean; tailored: boolean }
+  session: boolean; tailored: boolean; letter_proposed: boolean; web_facts: { fact: string; url: string }[] }

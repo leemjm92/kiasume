@@ -85,7 +85,7 @@ export function ExtraInfo({ id, text }: { id: string; text: string }) {
   )
 }
 
-export function FileEditor({ id, name, text }: { id: string; name: string; text: string }) {
+export function FileEditor({ id, name, text, onSaved }: { id: string; name: string; text: string; onSaved?: () => void }) {
   const qc = useQueryClient()
   const [value, setValue] = useState(text)
   const dirty = value !== text
@@ -94,6 +94,7 @@ export function FileEditor({ id, name, text }: { id: string; name: string; text:
     await api('/api/application/save', { id, name, text: value })
     qc.setQueryData<Record<string, string>>(['application', id], f => f && { ...f, [name]: value })
     toast('Saved', 'success')
+    onSaved?.()
   }
 
   return (

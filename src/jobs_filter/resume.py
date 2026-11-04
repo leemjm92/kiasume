@@ -21,6 +21,7 @@ import json
 import re
 from datetime import datetime
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -509,18 +510,25 @@ section.will-hide{opacity:.5;text-decoration:line-through}
 [data-change]{cursor:pointer}
 .commented{box-shadow:inset 3px 0 0 #eab308;background-color:#fef9c3}
 .picked{outline:2px solid #3b82f6 !important;outline-offset:1px}
+::highlight(jf-pick){background-color:#bfdbfe}
 .banner{font:9pt system-ui,sans-serif;background:#f1f5f9;border-radius:4px;padding:4pt 6pt;margin-bottom:6pt}
 """
 
-# Clicks go to the page around the iframe, which shows accept / reject / comment there.
-REVIEW_SCRIPT = """<script>
+# Clicks go to the page around the iframe, which shows accept / reject / comment there. Highlighted
+# text stays marked (a CSS highlight outlives the selection moving to the comment box) until the
+# page around sends jf-unpick.
+REVIEW_SCRIPT = r"""<script>
+const mark = r => { if (window.CSS && CSS.highlights) r ? CSS.highlights.set('jf-pick', new Highlight(r)) : CSS.highlights.delete('jf-pick') }
+const unpick = () => { mark(null); document.querySelectorAll('.picked').forEach(x => x.classList.remove('picked')) }
+addEventListener('message', e => { if (e.origin === location.origin && e.data && e.data.type === 'jf-unpick') unpick() })
 document.addEventListener('click', e => {
   if (e.target.closest('a')) e.preventDefault()
-  document.querySelectorAll('.picked').forEach(x => x.classList.remove('picked'))
+  unpick()
   // Highlighted text: a comment on exactly that, on the item it sits in.
   const sel = getSelection(), text = sel && !sel.isCollapsed ? sel.toString().replace(/\s+/g, ' ').trim() : ''
   if (text) {
     const range = sel.getRangeAt(0), n = range.commonAncestorContainer, r = range.getBoundingClientRect()
+    mark(range.cloneRange())
     const it = (n.nodeType === 1 ? n : n.parentElement).closest('[data-ref]')
     parent.postMessage({ type: 'jf-pick', ref: it ? it.dataset.ref : '', quote: text, change: null,
       x: r.left, y: r.bottom, w: r.width }, location.origin)
@@ -577,24 +585,126 @@ def join_pdfs(pdfs: list[bytes]) -> bytes:
 
 # -- cover letters ------------------------------------------------------------------------------
 
-def letter_html(md: str) -> str:
-    """A cover letter's markdown as an A4 page in the resume's font, for render_pdf. Handles what
-    the letters use: paragraphs, "- " bullet blocks and **bold** (a "# " heading line is dropped)."""
-    out = []
+def _letter_blocks(md: str) -> list[tuple[str, list[str]]]:
+    """A letter's paragraphs as ("p", lines) and its bullets as ("li", [line]), in order. What the
+    letters use: paragraphs, "- " bullet blocks and **bold** (a "# " heading line is dropped)."""
+    out: list[tuple[str, list[str]]] = []
     for block in re.split(r"\n\s*\n", md.strip()):
         lines = [ln.rstrip() for ln in block.split("\n") if not ln.startswith("# ")]
         if not lines:
             continue
-        bold = lambda t: re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(t))  # noqa: E731
         if all(ln.startswith(("- ", "* ")) for ln in lines):
-            out.append("<ul>" + "".join(f"<li>{bold(ln[2:])}</li>" for ln in lines) + "</ul>")
+            out += [("li", [ln[2:]]) for ln in lines]
         else:
-            out.append("<p>" + "<br>".join(bold(ln) for ln in lines) + "</p>")
+            out.append(("p", lines))
+    return out
+
+
+def _letter_page(body: str, review: bool = False) -> str:
+    """The A4 page around a letter: printed (render_pdf), or the review view at A4 width."""
     faces = "".join(
         f"@font-face{{font-family:Plex;font-weight:{w};src:url(data:font/woff2;base64,"
         f"{base64.b64encode((ASSETS / 'fonts' / f'ibm-plex-serif-latin-{w}-normal.woff2').read_bytes()).decode()})}}"
         for w in (400, 600))
+    screen = "body{margin:0;padding:22mm} span.commented{box-shadow:none}" + REVIEW_CSS if review else ""
     return (f"<!doctype html><html><head><meta charset=utf-8><style>{faces}"
             "@page{size:A4;margin:22mm} body{font-family:Plex,serif;font-size:10.5pt;line-height:1.5;color:#111}"
             "p{margin:0 0 9pt} ul{margin:0 0 9pt;padding-left:16pt} li{margin-bottom:4pt} b{font-weight:600}"
-            f"</style></head><body>{''.join(out)}</body></html>")
+            f"{screen}</style></head><body>{body}{REVIEW_SCRIPT if review else ''}</body></html>")
+
+
+def _join_blocks(blocks: list[tuple[str, str]]) -> str:
+    """("p" | "li", html) blocks as HTML, consecutive bullets in one list."""
+    out, i = [], 0
+    while i < len(blocks):
+        j = i + 1
+        if blocks[i][0] == "li":
+            while j < len(blocks) and blocks[j][0] == "li":
+                j += 1
+            out.append("<ul>" + "".join(b for _, b in blocks[i:j]) + "</ul>")
+        else:
+            out.append(blocks[i][1])
+        i = j
+    return "".join(out)
+
+
+def letter_html(md: str) -> str:
+    """A cover letter's markdown as an A4 page in the resume's font, for render_pdf."""
+    bold = lambda t: re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(t))  # noqa: E731
+    return _letter_page(_join_blocks([(k, f"<li>{bold(ls[0])}</li>" if k == "li"
+                                       else "<p>" + "<br>".join(bold(ln) for ln in ls) + "</p>")
+                                      for k, ls in _letter_blocks(md)]))
+
+
+_TOKEN = re.compile(r"\n|[^\S\n]+|\S+")
+
+
+def letter_review_html(md: str, proposed: str | None = None, quotes: list[str] | tuple[str, ...] = ()) -> str:
+    """The letter as the review view, like the resume's: a proposed letter as word-level changes
+    over the current one (red = removed, green = added), the text comments quote highlighted, and
+    the same click and highlight script. Every paragraph is a comment target, ref "cover-letter"."""
+    cur = _letter_blocks(md)
+    new = _letter_blocks(proposed) if proposed is not None else cur
+    plain = lambda ls: "\n".join(ln.replace("**", "") for ln in ls)  # noqa: E731
+    is_bold = lambda ls: all(ln.startswith("**") and ln.endswith("**") for ln in ls)  # noqa: E731
+    shown: list[tuple[str, bool, str, list[tuple[str, str]]]] = []  # kind, bold, class, [(token, ""|a|d)]
+
+    def whole(kind: str, ls: list[str], cls: str, t: str) -> None:
+        shown.append((kind, is_bold(ls), cls, [(x, t) for x in _TOKEN.findall(plain(ls))]))
+
+    sm = SequenceMatcher(None, [(k, plain(ls)) for k, ls in cur], [(k, plain(ls)) for k, ls in new], autojunk=False)
+    for op, i1, i2, j1, j2 in sm.get_opcodes():
+        if op == "equal":
+            for k, ls in new[j1:j2]:
+                whole(k, ls, "", "")
+            continue
+        pairs = min(i2 - i1, j2 - j1) if op == "replace" else 0  # reworded paragraphs: diff their words
+        for (_, old), (k, ls) in zip(cur[i1:i1 + pairs], new[j1:j1 + pairs]):
+            a, b = _TOKEN.findall(plain(old)), _TOKEN.findall(plain(ls))
+            toks: list[tuple[str, str]] = []
+            for wop, a1, a2, b1, b2 in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+                toks += ([(x, "") for x in b[b1:b2]] if wop == "equal"
+                         else [(x, "d") for x in a[a1:a2]] + [(x, "a") for x in b[b1:b2]])
+            shown.append((k, is_bold(ls), "", toks))
+        for k, ls in cur[i1 + pairs:i2]:
+            whole(k, ls, "blk-del", "d")
+        for k, ls in new[j1 + pairs:j2]:
+            whole(k, ls, "blk-add", "a")
+
+    found: set[int] = set()  # each quote highlights its first match, in the new wording or else the old
+    out: list[tuple[str, str]] = []
+    for kind, bold, cls, toks in shown:
+        hits = [False] * len(toks)
+        for qi, q in enumerate(quotes):
+            words = [re.escape(w) for w in q.split()]
+            for side in ("d", "a"):  # leave out the removed words, then the added ones
+                if qi in found or not words:
+                    break
+                idx = [i for i, (_, ch) in enumerate(toks) if ch != side]
+                starts, text = [], ""
+                for i in idx:
+                    starts.append(len(text))
+                    text += toks[i][0]
+                m = re.search(r"\s+".join(words), text)
+                if m:
+                    found.add(qi)
+                    for i, st in zip(idx, starts):
+                        if st < m.end() and st + len(toks[i][0]) > m.start():
+                            hits[i] = True
+        runs: list[list[Any]] = []  # [text, change kind, highlighted]
+        for (t, ch), hit in zip(toks, hits):
+            if runs and runs[-1][1:] == [ch, hit]:
+                runs[-1][0] += t
+            else:
+                runs.append([t, ch, hit])
+        inner = ""
+        for t, ch, hit in runs:
+            h = html.escape(t).replace("\n", "<br>")
+            h = f'<span class="commented">{h}</span>' if hit else h
+            inner += f'<ins class="a">{h}</ins>' if ch == "a" else f'<del class="d">{h}</del>' if ch == "d" else h
+        if bold:
+            inner = f"<b>{inner}</b>"
+        quote = " ".join("".join(t for t, ch in toks if ch != "d" or cls == "blk-del").split())
+        attrs = (f' class="{cls}"' if cls else "") + f' data-quote="{html.escape(quote)}"'
+        out.append((kind, f"<li{attrs}>{inner}</li>" if kind == "li" else f"<p{attrs}>{inner}</p>"))
+    return _letter_page(f'<div data-ref="cover-letter">{_join_blocks(out)}</div>', review=True)

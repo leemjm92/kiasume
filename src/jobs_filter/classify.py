@@ -163,9 +163,10 @@ class ClaudeCliBackend:
 
 def run_claude_cli(system: str, user: str, schema: dict[str, Any], model: str, effort: str,
                    timeout_s: float, session_id: str | None = None, resume: bool = False,
-                   cwd: Path | None = None) -> dict[str, Any]:
-    """One headless `claude -p` call returning schema-validated JSON. No tools, no MCP, no
-    settings and an empty cwd, so whatever is in `user` can only be read, never acted on.
+                   cwd: Path | None = None, tools: tuple[str, ...] = ()) -> dict[str, Any]:
+    """One headless `claude -p` call returning schema-validated JSON. No tools (unless `tools`
+    names some, e.g. WebSearch: nothing that runs code or touches files), no MCP, no settings and
+    an empty cwd, so whatever is in `user` can only be read, never acted on.
 
     By default nothing is kept. With `session_id` the conversation is saved under that id
     (`resume=True` continues it); Claude keys sessions by working directory, so pass the same
@@ -179,10 +180,12 @@ def run_claude_cli(system: str, user: str, schema: dict[str, Any], model: str, e
         "--model", model,
         "--effort", effort,
         "--system-prompt", system,
-        "--tools", "",
+        "--tools", ",".join(tools),
         "--strict-mcp-config",
         "--setting-sources", "",
     ]
+    if tools:
+        cmd += ["--allowedTools", *tools]  # headless: nothing can approve a permission prompt
     if session_id:
         cmd += ["--resume" if resume else "--session-id", session_id]
     else:

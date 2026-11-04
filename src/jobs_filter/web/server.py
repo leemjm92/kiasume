@@ -94,6 +94,11 @@ class CommentDeleteBody(BaseModel):
     comment_id: str
 
 
+class LetterBody(BaseModel):
+    id: str
+    action: Literal["accept", "reject"]
+
+
 class StyleNoteBody(BaseModel):
     id: str
     note_id: str
@@ -852,6 +857,8 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
                         | {"label": tailor.label(c, working), "applies": applied[c["id"]]} for c in changes],
             "comments": comments,
             "style_notes": applications.load_style_notes(m.cfg, id),
+            "letter_proposed": applications.load_letter(m.cfg, id)[1] is not None,
+            "web_facts": applications.load_web_facts(m.cfg, id),
             "turns": session.get("turns", []) if session else [],
             "session": bool(session),
             "tailored": applications.tailored_path(m.cfg, id).exists(),
@@ -864,6 +871,21 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         working, changes, comments = review_state(m, id)
         prop, marks = tailor.review_marks(working, changes, comments)
         return Response(resume.render_html(prop, page, resume.photo_path(m.cfg), marks), media_type="text/html")
+
+    @app.get("/api/application/letter/html", response_class=Response)
+    def letter_review(id: str, m: Me = Depends(me)) -> Response:
+        """The cover letter for review: a proposed letter as changes over it, comments highlighted."""
+        letter, proposed = applications.load_letter(m.cfg, id)
+        quotes = [c["quote"] for c in applications.load_comments(m.cfg, id) if c["ref"] == applications.LETTER_REF]
+        return Response(resume.letter_review_html(letter, proposed, quotes), media_type="text/html")
+
+    @app.post("/api/application/letter")
+    def letter_decide(body: LetterBody, m: Me = Depends(me)) -> dict[str, Any]:
+        try:
+            applications.decide_letter(m.cfg, body.id, body.action)
+        except FileNotFoundError as e:
+            raise HTTPException(404, str(e)) from e
+        return {"done": body.action}
 
     @app.post("/api/application/change")
     def change(body: ChangeBody, m: Me = Depends(me)) -> dict[str, Any]:
