@@ -56,6 +56,10 @@ LETTER_REF = "cover-letter"  # the ref of a comment on the cover letter rather t
 SESSION = "session.json"
 EXTRA = "additional-info.md"  # your posting-specific context; saving it never starts a draft
 STYLE = "writing-style.md"  # in the user's folder: their rules and examples for every letter
+STYLE_NOTES = "style-notes.json"  # writing-style notes Claude suggested from comments, not yet accepted
+# Where an accepted note goes in writing-style.md, by what it applies to. Notes elsewhere apply to both.
+STYLE_HEADINGS = {"both": "## Resume and cover letter", "resume": "## Resume only",
+                  "cover_letter": "## Cover letter only"}
 
 _CHANGES_PROP = {"type": "array", "items": tailor.CHANGE_SCHEMA,
                  "description": "Proposed changes to the resume for this posting, most valuable first."}
@@ -102,8 +106,23 @@ REVISE_SCHEMA: dict[str, Any] = {
                                                           "for cover-letter changes; otherwise empty."},
         "reply": {"type": "string", "description": "1-3 sentences to the candidate: what you changed and why, "
                                                    "or a question if a comment is unclear."},
+        "style_notes": {
+            "type": "array",
+            "description": "Lasting preferences the comments or instruction reveal, to add to the candidate's "
+                           "writing style notes for every future application; usually none.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "scope": {"type": "string", "enum": ["both", "resume", "cover_letter"]},
+                    "note": {"type": "string", "description": "One short line in the candidate's voice, "
+                                                              "like the existing notes."},
+                },
+                "required": ["scope", "note"],
+                "additionalProperties": False,
+            },
+        },
     },
-    "required": ["resume_changes", "cover_letter", "reply"],
+    "required": ["resume_changes", "cover_letter", "reply", "style_notes"],
     "additionalProperties": False,
 }
 
@@ -178,6 +197,8 @@ STYLE_TEMPLATE = """
 The candidate's own notes from feedback on earlier applications: facts about how to describe their
 work, wording they prefer and letters they were happy with. Where they differ from the defaults
 below, they win. Do not copy sentences from example letters unless the same facts fit this posting.
+Notes under "Resume only" apply only to the resume, under "Cover letter only" only to the cover
+letter; all others to both.
 {text}
 </writing_style>
 """
@@ -306,6 +327,29 @@ def load_style(cfg: dict[str, Any]) -> str:
     return path.read_text().strip() if path.exists() else ""
 
 
+def load_style_notes(cfg: dict[str, Any], job_id: str) -> list[dict[str, Any]]:
+    return _read(app_dir(cfg, job_id) / STYLE_NOTES, [])
+
+
+def save_style_notes(cfg: dict[str, Any], job_id: str, notes: list[dict[str, Any]]) -> None:
+    _write(app_dir(cfg, job_id) / STYLE_NOTES, notes)
+
+
+def add_style_note(cfg: dict[str, Any], scope: str, note: str) -> None:
+    """Append a note to writing-style.md as a bullet at the end of its scope's section, which is
+    started at the end of the file if it is not there yet."""
+    path, heading, line = _user(cfg)[1] / STYLE, STYLE_HEADINGS[scope], f"- {note.strip()}"
+    lines = path.read_text().rstrip("\n").split("\n") if path.exists() else ["# How I want my applications written"]
+    if heading not in lines:
+        lines += ["", heading, line]
+    else:
+        end = next((i for i in range(lines.index(heading) + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+        while end > 0 and not lines[end - 1].strip():  # after the section's last line, not its trailing blanks
+            end -= 1
+        lines.insert(end, line)
+    path.write_text("\n".join(lines) + "\n")
+
+
 def system_prompt(cfg: dict[str, Any], working: dict[str, Any], extra: str) -> str:
     profile = resolve(cfg.get("classifier", {}).get("profile", "profile.md")).read_text()
     style = load_style(cfg)
@@ -411,10 +455,13 @@ def draft_application(cfg: dict[str, Any], store: Store, job_id: str, force: boo
 # -- revise ----------------------------------------------------------------------------------------------
 
 def revise_message(working: dict[str, Any], changes: list[dict[str, Any]], comments: list[dict[str, Any]],
-                   instruction: str, extra: str, letter: str = "") -> str:
+                   instruction: str, extra: str, letter: str = "", style: str = "") -> str:
     pending = [{k: c[k] for k in ("id", "ref", "action", "field", "original", "text", "risk", "why")}
                for c in changes]
     parts = []
+    if style:  # the notes changed since the session started (e.g. a suggested note was accepted)
+        parts.append("The candidate's writing style notes have changed; these replace the earlier ones:\n"
+                     + STYLE_TEMPLATE.format(text=style).strip())
     if extra:
         parts.append(EXTRA_TEMPLATE.format(text=extra).strip())
     parts += ["The candidate's resume for this posting now reads (accepted changes and their own edits "
@@ -435,7 +482,10 @@ def revise_message(working: dict[str, Any], changes: list[dict[str, Any]], comme
     parts.append("Reply with the full list of resume changes that should now be pending, a cover_letter only "
                  "if asked for, and a short reply."
                  + (" The comments on the cover letter ask for one: the whole letter, starting from the version "
-                    "above, changing what they ask and keeping the rest." if on_letter else ""))
+                    "above, changing what they ask and keeping the rest." if on_letter else "")
+                 + " If a comment or the instruction states a lasting preference, beyond this posting, about "
+                   "how the candidate describes their work or wants things written, suggest it as a style note "
+                   "(scope: resume, cover_letter or both) unless the writing style notes already say it.")
     return "\n\n".join(parts)
 
 
@@ -455,7 +505,9 @@ def revise_application(cfg: dict[str, Any], store: Store, job_id: str, instructi
     session = load_session(cfg, job_id)
     letter_path = app_dir(cfg, job_id) / "cover-letter.md"
     letter = letter_path.read_text() if letter_path.exists() else ""
-    message = revise_message(working, changes, comments, instruction, extra, letter)
+    style = load_style(cfg)
+    changed = style if session and style and style not in session["system"] else ""
+    message = revise_message(working, changes, comments, instruction, extra, letter, changed)
     timeout = acfg.get("timeout_s", 900)
 
     result = None
@@ -489,12 +541,17 @@ def revise_application(cfg: dict[str, Any], store: Store, job_id: str, instructi
             path.rename(out / f"cover-letter.{datetime.now():%Y%m%d-%H%M%S}.bak.md")
         path.write_text(letter + "\n")
         warnings = unsupported_numbers([letter], sources)
+    known = {n["note"] for n in load_style_notes(cfg, job_id)}
+    notes = [{"id": uuid.uuid4().hex[:8], "scope": n["scope"], "note": n["note"].strip()}
+             for n in result.get("style_notes", []) if n["note"].strip() and n["note"].strip() not in known]
+    if notes:
+        save_style_notes(cfg, job_id, [*load_style_notes(cfg, job_id), *notes])
     session["turns"] = [*session.get("turns", []),
                         {"role": "you", "at": _now(), "comments": comments, "instruction": instruction.strip()},
                         {"role": "claude", "at": _now(), "reply": result["reply"], "changes": len(new),
-                         "cover_letter": bool(letter), "unbacked": warnings}]
+                         "cover_letter": bool(letter), "unbacked": warnings, "style_notes": len(notes)}]
     _write(out / SESSION, session)
-    return {"reply": result["reply"], "changes": len(new), "cover_letter": bool(letter)}
+    return {"reply": result["reply"], "changes": len(new), "cover_letter": bool(letter), "style_notes": len(notes)}
 
 
 # -- what was sent (the Applied dialog) ------------------------------------------------------------------

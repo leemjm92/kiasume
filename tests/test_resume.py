@@ -330,3 +330,40 @@ def test_real_pdf_with_chrome():
         doc = pymupdf.open(stream=pdf, filetype="pdf")
         assert len(doc) == 1 and "Senior Technologist" in doc[0].get_text()
         assert abs(doc[0].rect.width - 595.3) < 1  # A4 / 210mm
+
+
+def test_style_notes_suggested_on_revise_are_filed_by_scope(env):  # noqa: F811
+    cfg, client = env
+    style = Path(cfg["user"]["dir"]) / applications.STYLE
+    style.write_text("# How I want my applications written\n\n## Wording\n- Short sentences.\n")
+    store, calls, fake = _drafted(cfg)
+    suggested = [{"scope": "cover_letter", "note": "Never open with 'I am writing to'."},
+                 {"scope": "both", "note": "Call it the Personal AI Tutor."},
+                 {"scope": "resume", "note": "One-off."}]
+
+    def with_notes(*a, **kw):
+        out = fake(*a, **kw)
+        return {**out, "style_notes": suggested} if a[2] is applications.REVISE_SCHEMA else out
+    client.post("/api/application/comment", json={"id": "mcf:0", "ref": "cover-letter", "quote": "I am writing",
+                                                   "text": "I never open like this"})
+    out = applications.revise_application(cfg, store, "mcf:0", call=with_notes)
+    assert "suggest it as a style note" in calls[-1]["user"] and out["style_notes"] == 3
+    notes = client.get("/api/application/review", params={"id": "mcf:0"}).json()["style_notes"]
+    assert [n["scope"] for n in notes] == ["cover_letter", "both", "resume"]
+
+    post = lambda n, action, **kw: client.post("/api/application/style-note",  # noqa: E731
+                                               json={"id": "mcf:0", "note_id": n["id"], "action": action, **kw})
+    assert post(notes[0], "accept", note="Never open with “I am writing to”.").status_code == 200  # as edited
+    post(notes[1], "accept")
+    post(notes[2], "dismiss")
+    assert client.get("/api/application/review", params={"id": "mcf:0"}).json()["style_notes"] == []
+    assert style.read_text() == ("# How I want my applications written\n\n## Wording\n- Short sentences.\n\n"
+                                 "## Cover letter only\n- Never open with “I am writing to”.\n\n"
+                                 "## Resume and cover letter\n- Call it the Personal AI Tutor.\n")
+    assert post(notes[2], "accept").status_code == 404
+
+    # The session's system prompt has the old notes: the next revision brings the new ones.
+    applications.revise_application(cfg, store, "mcf:0", "Shorter", call=fake)
+    assert "these replace the earlier ones" in calls[-1]["user"] and "Personal AI Tutor" in calls[-1]["user"]
+    applications.add_style_note(cfg, "cover_letter", "Sign as Alex Tan.")  # into its existing section
+    assert "## Cover letter only\n- Never open with “I am writing to”.\n- Sign as Alex Tan.\n\n## Resume and" in style.read_text()

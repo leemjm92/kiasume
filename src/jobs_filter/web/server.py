@@ -94,6 +94,13 @@ class CommentDeleteBody(BaseModel):
     comment_id: str
 
 
+class StyleNoteBody(BaseModel):
+    id: str
+    note_id: str
+    action: Literal["accept", "dismiss"]
+    note: str | None = None  # accept: the note as edited
+
+
 class ReviseBody(BaseModel):
     id: str
     instruction: str = ""
@@ -844,6 +851,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
                                                 "unbacked")}
                         | {"label": tailor.label(c, working), "applies": applied[c["id"]]} for c in changes],
             "comments": comments,
+            "style_notes": applications.load_style_notes(m.cfg, id),
             "turns": session.get("turns", []) if session else [],
             "session": bool(session),
             "tailored": applications.tailored_path(m.cfg, id).exists(),
@@ -885,6 +893,21 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         new = {"id": uuid.uuid4().hex[:8], "ref": body.ref, "quote": body.quote[:500], "text": body.text.strip()}
         applications.save_comments(m.cfg, body.id, [*comments, new])
         return new
+
+    @app.post("/api/application/style-note")
+    def style_note(body: StyleNoteBody, m: Me = Depends(me)) -> dict[str, Any]:
+        """Accept a suggested writing-style note (into writing-style.md, for every application) or dismiss it."""
+        notes = applications.load_style_notes(m.cfg, body.id)
+        note = next((n for n in notes if n["id"] == body.note_id), None)
+        if note is None:
+            raise HTTPException(404, "no such suggestion (refresh the page)")
+        if body.action == "accept":
+            text = (body.note if body.note is not None else note["note"]).strip()
+            if not text:
+                raise HTTPException(400, "empty note")
+            applications.add_style_note(m.cfg, note["scope"], text)
+        applications.save_style_notes(m.cfg, body.id, [n for n in notes if n["id"] != body.note_id])
+        return {"done": body.action}
 
     @app.post("/api/application/comment/delete")
     def delete_comment(body: CommentDeleteBody, m: Me = Depends(me)) -> dict[str, Any]:

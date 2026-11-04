@@ -156,6 +156,9 @@ export type ResumeChange = {
   risk: 'safe' | 'stretch'; why: string; unbacked: string[]; label: string; applies: boolean
 }
 export type ReviewComment = { id: string; ref: string; quote: string; text: string }
+// A lasting preference Claude noticed in your comments, for writing-style.md once you accept it.
+export type StyleNote = { id: string; scope: 'both' | 'resume' | 'cover_letter'; note: string }
 export type Turn = { role: 'draft' | 'you' | 'claude'; at: string; changes?: number; comments?: ReviewComment[]
-  instruction?: string; reply?: string; cover_letter?: boolean; unbacked?: string[] }
-export type Review = { changes: ResumeChange[]; comments: ReviewComment[]; turns: Turn[]; session: boolean; tailored: boolean }
+  instruction?: string; reply?: string; cover_letter?: boolean; unbacked?: string[]; style_notes?: number }
+export type Review = { changes: ResumeChange[]; comments: ReviewComment[]; style_notes: StyleNote[]; turns: Turn[]
+  session: boolean; tailored: boolean }

@@ -34,7 +34,7 @@ import { useJob } from '@/lib/jobs'
 import { navigate } from '@/lib/nav'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
-import type { PostingDetail, ResumeChange, Review } from '@/lib/types'
+import type { PostingDetail, ResumeChange, Review, StyleNote } from '@/lib/types'
 
 type Page = 'a4' | 'free'
 type Pick = { ref: string; quote: string; change: string | null; x: number; y: number; w: number }
@@ -526,6 +526,14 @@ function AskClaude({ id, r, revise, busy }: { id: string; r: Review; revise: Job
         {r.comments.length > 0 && <span className="text-xs text-muted-foreground">{r.comments.length} comment{r.comments.length === 1 ? '' : 's'}</span>}
       </div>
       <JobProgress job={revise} label="Claude is revising (1-3 min)" />
+      {r.style_notes.length > 0 && (
+        <div className="flex flex-col gap-2 rounded-lg border border-dashed p-2">
+          <p className="text-xs"><span className="font-medium">Add to your writing style?</span>
+            <span className="text-muted-foreground"> Claude noticed these in your comments. Added notes shape every future
+              draft and revision.</span></p>
+          {r.style_notes.map(n => <StyleSuggestion key={n.id} id={id} n={n} />)}
+        </div>
+      )}
       {talk.length > 0 && (
         <Collapsible open={history} onOpenChange={setHistory}>
           <CollapsibleTrigger className="group flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
@@ -537,11 +545,37 @@ function AskClaude({ id, r, revise, busy }: { id: string; r: Review; revise: Job
                   {[...(t.comments ?? []).map(c => `“${c.quote.slice(0, 60)}”: ${c.text}`), t.instruction].filter(Boolean).join(' · ')}</p>
               : <p key={i} className="p-2"><span className="font-medium">Claude: </span>{t.reply}
                   {t.cover_letter && <span className="text-muted-foreground"> (cover letter updated)</span>}
+                  {t.style_notes ? <span className="text-muted-foreground"> ({t.style_notes} writing-style suggestion{t.style_notes === 1 ? '' : 's'})</span> : null}
                   {t.unbacked?.length ? <span className="text-amber-700 dark:text-amber-400"> Check {t.unbacked.join(', ')} in the letter.</span> : null}</p>)}
           </CollapsibleContent>
         </Collapsible>
       )}
     </section>
+  )
+}
+
+const SCOPE_TEXT: Record<StyleNote['scope'], string> = {
+  both: 'Resume and cover letter', resume: 'Resume only', cover_letter: 'Cover letter only',
+}
+
+// One suggested note: edit the wording, then add it to writing-style.md or dismiss it.
+function StyleSuggestion({ id, n }: { id: string; n: StyleNote }) {
+  const qc = useQueryClient()
+  const [note, setNote] = useState(n.note)
+  async function act(action: 'accept' | 'dismiss') {
+    await api('/api/application/style-note', { id, note_id: n.id, action, note })
+    if (action === 'accept') toast('Added to your writing style', 'success')
+    void qc.invalidateQueries({ queryKey: ['review', id] })
+  }
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md bg-muted/50 p-2">
+      <span className="text-[0.7rem] text-muted-foreground">{SCOPE_TEXT[n.scope]}</span>
+      <Textarea value={note} onChange={e => setNote(e.target.value)} rows={2} className="min-h-0 bg-background text-base md:text-xs" />
+      <div className="flex gap-1.5">
+        <Button size="sm" variant="outline" disabled={!note.trim()} onClick={() => void act('accept')}><CheckIcon />Add to writing style</Button>
+        <Button size="sm" variant="ghost" onClick={() => void act('dismiss')}><XIcon />Dismiss</Button>
+      </div>
+    </div>
   )
 }
 
