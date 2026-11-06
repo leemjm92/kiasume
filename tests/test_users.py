@@ -7,12 +7,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from jobs_filter import onboard, users
-from jobs_filter.config import load_config
-from jobs_filter.filters import Rules
-from jobs_filter.models import Job
-from jobs_filter.store import Store
-from jobs_filter.web.server import create_app
+from kiasume import onboard, users
+from kiasume.config import load_config
+from kiasume.filters import Rules
+from kiasume.models import Job
+from kiasume.store import Store
+from kiasume.web.server import create_app
 from tests.test_web import RESULT, env, login  # noqa: F401  (fixture)
 
 
@@ -113,7 +113,7 @@ def test_settings_merge_into_fetching(env):  # noqa: F811
 
 
 def test_linkedin_rounds_take_turns(tmp_path):
-    from jobs_filter.linkedin_session import LinkedInSession
+    from kiasume.linkedin_session import LinkedInSession
 
     cfg = copy.deepcopy(load_config())
     cfg["run"]["db_path"] = str(tmp_path / "db.sqlite")
@@ -213,7 +213,7 @@ def test_onboarding_parses_the_pdf_and_suggests(env, monkeypatch):  # noqa: F811
 
 
 def test_to_resume_renders_like_the_admins():
-    from jobs_filter import resume
+    from kiasume import resume
 
     data = onboard.to_resume(PARSED, has_photo=False)
     page = resume.render_html(data, "a4")

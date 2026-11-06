@@ -1,4 +1,4 @@
-// Stage names and small helpers for the tracker (src/jobs_filter/tracker.py).
+// Stage names and small helpers for the tracker (src/kiasume/tracker.py).
 import type { QueryClient } from '@tanstack/react-query'
 import type { AppEvent, Application, Stage } from './types'
 

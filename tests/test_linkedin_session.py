@@ -3,10 +3,10 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 
-from jobs_filter.config import load_config
-from jobs_filter.http import HostPolicy, PoliteClient
-from jobs_filter.linkedin_session import LinkedInSession, next_day_start
-from jobs_filter.store import Store
+from kiasume.config import load_config
+from kiasume.http import HostPolicy, PoliteClient
+from kiasume.linkedin_session import LinkedInSession, next_day_start
+from kiasume.store import Store
 
 NOW = datetime(2026, 10, 30, 15, 0, tzinfo=timezone(timedelta(hours=8)))
 

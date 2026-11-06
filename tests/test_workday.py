@@ -4,12 +4,12 @@ from pathlib import Path
 
 import httpx
 
-from jobs_filter import pipeline
-from jobs_filter.config import load_config
-from jobs_filter.http import HostPolicy, PoliteClient
-from jobs_filter.models import Job, dedupe_key
-from jobs_filter.sources import careers_gov, workday
-from jobs_filter.store import Store
+from kiasume import pipeline
+from kiasume.config import load_config
+from kiasume.http import HostPolicy, PoliteClient
+from kiasume.models import Job, dedupe_key
+from kiasume.sources import careers_gov, workday
+from kiasume.store import Store
 
 FIXTURES = Path(__file__).parent / "fixtures" / "workday"
 

@@ -7,13 +7,13 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from jobs_filter import applications, users
-from jobs_filter.config import load_config
-from jobs_filter.locks import classify_lock
-from jobs_filter.models import Job
-from jobs_filter.store import Store
-from jobs_filter.web import jobs as web_jobs
-from jobs_filter.web.server import create_app
+from kiasume import applications, users
+from kiasume.config import load_config
+from kiasume.locks import classify_lock
+from kiasume.models import Job
+from kiasume.store import Store
+from kiasume.web import jobs as web_jobs
+from kiasume.web.server import create_app
 
 RESULT = {"summary": "Builds agents", "reasons": ["agents"], "gaps": ["Kafka"], "red_flags": [],
           "role_type": "ai_engineering", "seniority_match": "match", "swe_depth_required": "medium",
@@ -75,7 +75,7 @@ def _env(tmp_path, monkeypatch, auto_draft=False):
     profile.write_text("Wants agent platforms.")
     cfg["classifier"]["profile"] = str(profile)
     # Never see processes outside the test (the real CLI may be running a classify).
-    monkeypatch.setattr("jobs_filter.web.server.other_processes", lambda pattern: [])
+    monkeypatch.setattr("kiasume.web.server.other_processes", lambda pattern: [])
 
     store = Store(tmp_path / "jobs.db")
     for i, (fit, score, source) in enumerate([("strong", 80, "mcf"), ("maybe", 60, "greenhouse"), ("no", 10, "mcf")]):
@@ -180,7 +180,7 @@ def test_rank_job_streams_progress(env, monkeypatch):
         on_event({"type": "result", "id": "b", "done": 2, "total": 2})
         return type("R", (), {"done": 2, "failed": []})()
 
-    monkeypatch.setattr("jobs_filter.web.server.classify_pending", fake_classify)
+    monkeypatch.setattr("kiasume.web.server.classify_pending", fake_classify)
     snap = client.post("/api/rank", json={}).json()
     for _ in range(50):
         if web_jobs.get_job(snap["id"]).status != "running":
@@ -308,7 +308,7 @@ def test_fetch_job_reports_per_source_progress(env, monkeypatch):
             on_event({"type": "source_done", "source": name, "added": 2})
         return {}
 
-    monkeypatch.setattr("jobs_filter.web.server.collect", fake_collect)
+    monkeypatch.setattr("kiasume.web.server.collect", fake_collect)
     snap = client.post("/api/fetch", json={}).json()
     job = _wait(snap["id"])
     assert job.status == "done" and job.done == 2 and job.total == 4  # mcf, careers_gov, workday, ats enabled
@@ -316,7 +316,7 @@ def test_fetch_job_reports_per_source_progress(env, monkeypatch):
 
 
 def test_fetch_refused_while_cli_fetch_holds_lock(env):
-    from jobs_filter.locks import fetch_lock
+    from kiasume.locks import fetch_lock
 
     cfg, client = env
     with fetch_lock(cfg):
@@ -327,11 +327,11 @@ def test_fetch_refused_while_cli_fetch_holds_lock(env):
 def test_pgrep_pattern_matches_cli_runs_only():
     import re
 
-    pattern = re.compile(r"jobs-filter (classify|run)( |$)")
-    assert pattern.search("/x/.venv/bin/python3 /x/.venv/bin/jobs-filter classify")
-    assert pattern.search("uv run jobs-filter run --limit 5")
-    assert not pattern.search("/x/.venv/bin/jobs-filter linkedin-session")
-    assert not pattern.search("uv run jobs-filter runner")
+    pattern = re.compile(r"kiasume (classify|run)( |$)")
+    assert pattern.search("/x/.venv/bin/python3 /x/.venv/bin/kiasume classify")
+    assert pattern.search("uv run kiasume run --limit 5")
+    assert not pattern.search("/x/.venv/bin/kiasume linkedin-session")
+    assert not pattern.search("uv run kiasume runner")
 
 
 def test_additional_info_persists_without_drafting(env):
@@ -377,11 +377,11 @@ def test_draft_prompt_includes_additional_info_as_a_source(env):
 def test_ui_launchd_job_starts_at_login_and_stays_up():
     import plistlib
 
-    from jobs_filter.cli import render_plist
+    from kiasume.cli import render_plist
 
     d = plistlib.loads(render_plist("ui", "/bin/uv", Path("/repo"), Path("/repo/data/ui.log"), "/bin").encode())
-    assert d["Label"] == "com.jobsfilter.ui" and d["RunAtLoad"] and d["KeepAlive"]
-    assert d["ProgramArguments"][-2:] == ["jobs-filter", "ui"]  # default bind: 127.0.0.1:18780
+    assert d["Label"] == "com.kiasume.ui" and d["RunAtLoad"] and d["KeepAlive"]
+    assert d["ProgramArguments"][-2:] == ["kiasume", "ui"]  # default bind: 127.0.0.1:18780
     assert d["StandardOutPath"] == "/repo/data/ui.log" and d["EnvironmentVariables"]["PATH"] == "/bin"
 
 

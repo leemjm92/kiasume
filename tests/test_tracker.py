@@ -5,10 +5,10 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from jobs_filter import tracker
-from jobs_filter.models import Job
-from jobs_filter.store import Store
-from jobs_filter.web.server import create_app
+from kiasume import tracker
+from kiasume.models import Job
+from kiasume.store import Store
+from kiasume.web.server import create_app
 from tests.test_web import RESULT, env, login  # noqa: F401  (fixture)
 
 CFG = {"tracker": {"no_reply_days": 21, "after_closing_days": 28}}

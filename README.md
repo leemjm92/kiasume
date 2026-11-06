@@ -1,11 +1,15 @@
-# jobs-filter
+# Kiasumé
+
+*Kiasu* (Singlish: afraid of missing out) + *résumé*. It watches Singapore's job boards so you don't
+miss a posting, ranks every one against your profile, and tailors your résumé and cover letter for the
+ones worth applying to.
 
 > **Personal software, written entirely by Claude.** I built this for my own job search by directing
 > [Claude Code](https://claude.com/claude-code); I did not actively review the code. It is shared as is:
 > **issues and pull requests will not be addressed.** Fork it and customise it with your own agent
 > subscription as you need. MIT licensed, see [LICENSE](LICENSE).
 
-Collects Singapore job postings from a few sources, politely, and rates each one
+Under the hood: it collects Singapore job postings from a few sources, politely, and rates each one
 against each person's profile with Claude.
 
 ```
@@ -22,18 +26,18 @@ sources ──list──> rule filters ──detail──> dedupe ──> SQLite
 
 ## Politeness
 
-All HTTP goes through `src/jobs_filter/http.py`:
+All HTTP goes through `src/kiasume/http.py`:
 - robots.txt (and Crawl-delay) is honoured, unless a source opts out explicitly
 - per-host minimum interval + jitter (`[rate_limit]`, per-host overrides)
 - hard per-host request budget per run
 - retries on 429/5xx with `Retry-After` and capped exponential backoff
 - a 403 / 999 (blocked), or 3 consecutive 429s, stops all traffic to that host for the rest of the run
-- LinkedIn only (`jobs-filter linkedin-session`, not part of `fetch`): rounds 8-12 min
+- LinkedIn only (`kiasume linkedin-session`, not part of `fetch`): rounds 8-12 min
   apart, each with 2-3 random queries (next page, newest first) and 6-10 random detail
   fetches, until nothing new is left; then no LinkedIn until a random time 08:00-11:00 the
   next day. 9-18s between requests plus a 30-120s pause on ~1 in 5; no retries; the first
   429 / 403 / 999 / login-wall redirect stops it and starts a 24h cooldown.
-  `jobs-filter schedule install --only linkedin` adds a launchd job that checks every 30 min
+  `kiasume schedule install --only linkedin` adds a launchd job that checks every 30 min
   and starts a session only when one is due.
 - postings already in the DB are never re-fetched; detail fetches are capped per run
   (`max_details_per_run`) and the rest are picked up on the next run
@@ -49,10 +53,11 @@ Built for macOS (launchd for the always-on UI, your installed Google Chrome for 
 - Google Chrome, for resume and cover-letter PDFs
 - Optional: [Tailscale](https://tailscale.com), to use the UI from your phone
 
-The easiest way through the steps below: open the repo in Claude Code (`cd jobs-filter && claude`) and say
+The easiest way through the steps below: open the repo in Claude Code (`cd kiasume && claude`) and say
 **"set me up"**. `CLAUDE.md` tells it the steps. By hand:
 
 ```sh
+git clone https://github.com/leemjm92/kiasume.git && cd kiasume
 uv sync
 (cd frontend && npm install && npm run build)
 
@@ -60,13 +65,13 @@ uv sync
 cp config.local.example.toml config.local.toml       # then set [users] admin
 
 # 2. Create your profile and set its password (this also creates data/jobs.db).
-uv run jobs-filter user passwd
+uv run kiasume user passwd
 
 # 3. Check every source answers.
-uv run jobs-filter health
+uv run kiasume health
 
 # 4. The web UI, always on at http://127.0.0.1:18780.
-uv run jobs-filter schedule install --only ui
+uv run kiasume schedule install --only ui
 ```
 
 Then open http://127.0.0.1:18780 and log in with the password from step 2. Onboarding takes about ten
@@ -79,7 +84,7 @@ minutes, the same one invited profiles get:
    company boards (each board is looked up first).
 
 Everything stays editable under **Settings**. Then press **Fetch** and **Rank** (or
-`uv run jobs-filter run`) for your first batch.
+`uv run kiasume run`) for your first batch.
 
 The first start makes you the admin under the id in `config.local.toml`. With no resume there yet, you
 get onboarding, and your search terms live in your settings. The search terms and title filters in
@@ -109,8 +114,8 @@ enabled = true
 ```
 
 ```sh
-uv run jobs-filter schedule install --only linkedin   # checks every 30 min, starts a session when one is due
-uv run jobs-filter schedule uninstall --only linkedin # opt out again (and remove enabled = true)
+uv run kiasume schedule install --only linkedin   # checks every 30 min, starts a session when one is due
+uv run kiasume schedule uninstall --only linkedin # opt out again (and remove enabled = true)
 ```
 
 Don't loosen its limits.
@@ -130,14 +135,14 @@ interested there), never from chat. Postings are treated as untrusted text.
 ## Use
 
 ```sh
-uv run jobs-filter fetch                 # collect new postings
-uv run jobs-filter classify --limit 50   # rate pending postings
-uv run jobs-filter report --days 1       # digest of strong/maybe -> data/reports/YYYY-MM-DD.md
-uv run jobs-filter run                   # all three
+uv run kiasume fetch                 # collect new postings
+uv run kiasume classify --limit 50   # rate pending postings
+uv run kiasume report --days 1       # digest of strong/maybe -> data/reports/YYYY-MM-DD.md
+uv run kiasume run                   # all three
 
-uv run jobs-filter show mcf:<uuid>                         # inspect one posting
-uv run jobs-filter mark mcf:<uuid> not_interested --note "pure sales"   # calibrate
-uv run jobs-filter refilter              # after editing filters: re-check stored rejects
+uv run kiasume show mcf:<uuid>                         # inspect one posting
+uv run kiasume mark mcf:<uuid> not_interested --note "pure sales"   # calibrate
+uv run kiasume refilter              # after editing filters: re-check stored rejects
 ```
 
 Every rejected posting stays in `data/jobs.db` with its reason (`status = 'filtered'`).
@@ -155,14 +160,14 @@ LinkedIn session status, Fetch / Rank buttons with live progress, and applicatio
 
 ```sh
 (cd frontend && npm install && npm run build)   # once, and after frontend changes
-uv run jobs-filter schedule install --only ui   # always on: http://127.0.0.1:18780
+uv run kiasume schedule install --only ui   # always on: http://127.0.0.1:18780
 ```
 
-`schedule install --only ui` adds the launchd agent `com.jobsfilter.ui`: it starts at login,
+`schedule install --only ui` adds the launchd agent `com.kiasume.ui`: it starts at login,
 is restarted whenever it exits, and logs to `data/ui.log`. After pulling backend changes, restart
-it with `launchctl kickstart -k gui/$(id -u)/com.jobsfilter.ui` (a frontend rebuild needs no
+it with `launchctl kickstart -k gui/$(id -u)/com.kiasume.ui` (a frontend rebuild needs no
 restart). `schedule status` shows both jobs; `schedule uninstall --only ui` removes it. To run it
-by hand instead (stop the agent first, it holds the port): `uv run jobs-filter ui`.
+by hand instead (stop the agent first, it holds the port): `uv run kiasume ui`.
 
 - Desktop keys: `k` down, `j` up; `q` applied (opens the [Applied dialog](#after-you-applied)),
   `w` interested, `e` considering, `r` not interested, `t` irrelevant (best to worst); `n` note,
@@ -189,7 +194,7 @@ by hand instead (stop the agent first, it holds the port): `uv run jobs-filter u
   ranked only for you.
 - Fetch and Rank run on the server, so they keep going if the phone sleeps. They refuse to
   start while the same work is already running from the command line (pid locks in `data/`).
-- Frontend dev: `cd frontend && npm run dev` proxies `/api` to a running `jobs-filter ui`.
+- Frontend dev: `cd frontend && npm run dev` proxies `/api` to a running `kiasume ui`.
 
 **On your phone.** The server only listens on 127.0.0.1. With [Tailscale](https://tailscale.com)
 on the Mac and the phone:
@@ -202,7 +207,7 @@ on the Mac and the phone:
 `--bg` makes it persistent: Tailscale restores it after reboots, and together with the launchd
 agent above the UI is reachable whenever the Mac is on. Check with `... Tailscale serve status`.
 
-Alternatively bind to the LAN with a token: `uv run jobs-filter ui --host 0.0.0.0 --token <secret>`,
+Alternatively bind to the LAN with a token: `uv run kiasume ui --host 0.0.0.0 --token <secret>`,
 then open `http://<mac-ip>:18780/?token=<secret>` once on the phone (it is remembered for 90 days).
 
 ## Profiles
@@ -214,9 +219,9 @@ under `data/users/<id>/`. Everyone's ranking and drafting runs on this Mac's Cla
 - The **admin** (`[users] admin`, set in `config.local.toml`) is the first user. On a fresh install
   they onboard like everyone else and keep their search setup in Settings. An admin carried over from
   the single-user setup keeps their search terms and title filters in `config.toml`. The admin's password is set on the Mac only:
-  `uv run jobs-filter user passwd` (also for resets).
+  `uv run kiasume user passwd` (also for resets).
 - **New profiles** join with a one-time setup link (Settings → Profiles → New setup link, or
-  `uv run jobs-filter user invite`; valid 7 days). Onboarding: set a password, upload a resume PDF
+  `uv run kiasume user invite`; valid 7 days). Onboarding: set a password, upload a resume PDF
   (Claude transcribes it into the structured resume, photo included), check it against the PDF,
   answer a few questions, then review the drafted profile, search terms, title keywords and company
   boards (each board is looked up first). All of it stays editable under Settings.
@@ -227,7 +232,7 @@ under `data/users/<id>/`. Everyone's ranking and drafting runs on this Mac's Cla
   title keywords keep it, and each person only ranks and sees postings their own keywords keep.
   LinkedIn stays one slow session a day; its rounds take turns between people's search terms.
 - The CLI acts for the admin unless given `--user <id>` (`classify`, `report`, `mark`, `show`);
-  `uv run jobs-filter user list` shows the profiles.
+  `uv run kiasume user list` shows the profiles.
 
 The first start with profiles turns the single-user setup into the admin: marks and rankings are
 copied to them (the old columns stay), and `data/resume.json`, the photo, `data/applications/`
@@ -349,7 +354,7 @@ Configured under `[classifier]` in `config.toml`:
 ## Credits
 
 The resume's data model is Reactive Resume's (MIT, © Amruth Pillai); the template is a re-implementation of
-its "onyx" layout. Bundled fonts: IBM Plex Serif (SIL OFL 1.1, `src/jobs_filter/resume_assets/fonts/OFL.txt`).
+its "onyx" layout. Bundled fonts: IBM Plex Serif (SIL OFL 1.1, `src/kiasume/resume_assets/fonts/OFL.txt`).
 Contact icons are from [Lucide](https://lucide.dev) (ISC).
 
 From [ai-job-search-dev/ai-job-search](https://github.com/ai-job-search-dev/ai-job-search) (MIT, © 2026 Mads Lorentzen):

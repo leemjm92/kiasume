@@ -1,4 +1,4 @@
-"""Profiles: who is using jobs-filter, their password, their files and what they search for.
+"""Profiles: who is using kiasume, their password, their files and what they search for.
 
 Postings are one shared pool. Each user has their own ranking of it (against their own
 profile.md), their own marks, resume, applications and Claude sessions, under

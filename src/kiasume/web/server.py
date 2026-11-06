@@ -1,10 +1,10 @@
 """Local web UI: profiles, triage and marking, the LinkedIn session, fetch / rank, applications
 and resumes. Serves the React app in frontend/dist and a JSON API under /api.
 
-    uv run jobs-filter ui                 # http://127.0.0.1:18780
+    uv run kiasume ui                 # http://127.0.0.1:18780
 
 Binds to 127.0.0.1 by default. For the phone, put it behind `tailscale serve` (see README);
-binding any other address requires a token (`--token` or JOBS_FILTER_TOKEN).
+binding any other address requires a token (`--token` or KIASUME_TOKEN).
 
 Every /api route except /api/auth/* needs a login cookie (see users.py). Postings and fetching
 are shared; ranks, marks, resumes and applications belong to the logged-in user.
@@ -229,11 +229,11 @@ class Me:
 def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> FastAPI:
     cfg = cfg or load_config()
     db_path = resolve(cfg["run"].get("db_path", "data/jobs.db"))
-    app = FastAPI(title="jobs-filter")
+    app = FastAPI(title="kiasume")
     boot = Store(db_path)
     try:
         if summary := users.ensure_admin(cfg, boot):
-            print(f"jobs-filter: {summary}", flush=True)
+            print(f"kiasume: {summary}", flush=True)
     finally:
         boot.close()
 
@@ -314,7 +314,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         if user is None:
             raise HTTPException(404, "no such profile")
         if user["is_admin"]:
-            raise HTTPException(403, "the admin password is reset on the Mac: uv run jobs-filter user passwd "
+            raise HTTPException(403, "the admin password is reset on the Mac: uv run kiasume user passwd "
                                      f"{user['id']}")
         try:
             users.check_new_password(body.password)
@@ -418,7 +418,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
     @app.post("/api/me/password")
     def change_password(body: PasswordBody, request: Request, m: Me = Depends(me), s: Store = Depends(store)) -> Response:
         if m.is_admin:
-            raise HTTPException(403, f"change the admin password on the Mac: uv run jobs-filter user passwd {m.id}")
+            raise HTTPException(403, f"change the admin password on the Mac: uv run kiasume user passwd {m.id}")
         if not users.verify_password(body.current, m.row["pw_hash"]):
             raise HTTPException(400, "current password is wrong")
         try:
@@ -701,15 +701,15 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
                 "cooldown": {"until": cooldown[0], "reason": cooldown[1]} if cooldown else None,
                 "log_tail": tail,
             },
-            "fetch": _busy("fetch", None, fetch_lock(cfg), r"jobs-filter (fetch|run)( |$)"),
-            "classify": _busy("rank", m.id, classify_lock(cfg, m.id), rf"jobs-filter (classify|run) .*--user {m.id}"),
+            "fetch": _busy("fetch", None, fetch_lock(cfg), r"kiasume (fetch|run)( |$)"),
+            "classify": _busy("rank", m.id, classify_lock(cfg, m.id), rf"kiasume (classify|run) .*--user {m.id}"),
         }
 
     # -- jobs: fetch (shared) / rank / draft / revise ---------------------------------------------
 
     @app.post("/api/fetch")
     def fetch(body: FetchBody, _: Me = Depends(me)) -> dict[str, Any]:
-        _refuse_if_busy("fetch", None, fetch_lock(cfg), r"jobs-filter (fetch|run)( |$)")
+        _refuse_if_busy("fetch", None, fetch_lock(cfg), r"kiasume (fetch|run)( |$)")
         enabled = [n for n, c in cfg["sources"].items() if c.get("enabled") and not c.get("session")]
         names = body.sources or enabled
 
@@ -734,7 +734,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
 
     @app.post("/api/rank")
     def rank(body: RankBody, m: Me = Depends(me)) -> dict[str, Any]:
-        _refuse_if_busy("rank", m.id, classify_lock(cfg, m.id), rf"jobs-filter (classify|run) .*--user {m.id}")
+        _refuse_if_busy("rank", m.id, classify_lock(cfg, m.id), rf"kiasume (classify|run) .*--user {m.id}")
         if not Path(m.cfg["classifier"]["profile"]).exists():
             raise HTTPException(400, "write your profile first (Settings)")
 
@@ -1131,9 +1131,9 @@ def _refuse_if_busy(kind: str, key: str | None, lock: PidLock, pattern: str) -> 
 def main(cfg: dict[str, Any], host: str, port: int, token: str | None) -> None:
     import uvicorn
 
-    token = token or os.environ.get("JOBS_FILTER_TOKEN")
+    token = token or os.environ.get("KIASUME_TOKEN")
     if host not in ("127.0.0.1", "localhost", "::1") and not token:
-        raise SystemExit("binding beyond localhost needs a token: --token or JOBS_FILTER_TOKEN "
+        raise SystemExit("binding beyond localhost needs a token: --token or KIASUME_TOKEN "
                          "(or keep 127.0.0.1 and use `tailscale serve`)")
     # Under launchd (stdout is data/ui.log) skip per-request lines: the UI polls /api/status.
     uvicorn.run(create_app(cfg, token=token), host=host, port=port, log_level="info",

@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from jobs_filter import applications, resume, tailor
-from jobs_filter.store import Store
+from kiasume import applications, resume, tailor
+from kiasume.store import Store
 from tests.test_web import DRAFT, RESUME, env  # noqa: F401  (fixture)
 
 
@@ -162,7 +162,7 @@ def test_resume_api_master_and_tailored_copy(env):  # noqa: F811
 
 def test_pdf_endpoint_names_the_file(env, monkeypatch):  # noqa: F811
     _, client = env
-    monkeypatch.setattr("jobs_filter.web.server.resume.render_pdf", lambda html_, page: b"%PDF-fake")
+    monkeypatch.setattr("kiasume.web.server.resume.render_pdf", lambda html_, page: b"%PDF-fake")
     client.post("/api/resume/tailor", json={"id": "mcf:0"})
     r = client.get("/api/resume/pdf", params={"id": "mcf:0", "page": "free"})
     assert r.content == b"%PDF-fake" and 'filename="Alex Resume - Acme.pdf"' in r.headers["content-disposition"]
@@ -177,7 +177,7 @@ def test_letter_and_resume_in_one_pdf(env, monkeypatch):  # noqa: F811
         with pymupdf.open() as doc:
             doc.new_page().insert_text((72, 72), f"{'letter' if 'Dear' in html_ else 'resume'} {page}")
             return doc.tobytes()
-    monkeypatch.setattr("jobs_filter.web.server.resume.render_pdf", fake)
+    monkeypatch.setattr("kiasume.web.server.resume.render_pdf", fake)
     assert client.get("/api/application/pdf", params={"id": "mcf:0"}).status_code == 404  # no letter yet
     _drafted(cfg)
     (applications.app_dir(cfg, "mcf:0") / "cover-letter.md").write_text("Dear Acme,\n\nHello.\n")
@@ -284,7 +284,7 @@ def test_comments_go_back_to_the_same_session(env):  # noqa: F811
 
 
 def test_revise_starts_a_new_session_when_the_old_one_is_gone(env):  # noqa: F811
-    from jobs_filter.classify import ClassifyError
+    from kiasume.classify import ClassifyError
 
     cfg, client = env
     store, calls, fake = _drafted(cfg)
@@ -349,7 +349,7 @@ def test_discard_all_undrafts_the_posting(env):  # noqa: F811
 
 
 def test_discard_nothing_bad_mode_and_running_draft(env):  # noqa: F811
-    from jobs_filter.web import jobs as web_jobs
+    from kiasume.web import jobs as web_jobs
 
     cfg, client = env
     for mode in ("all", "resume"):
@@ -467,7 +467,7 @@ def test_draft_may_search_the_web_and_lists_what_it_found(env):  # noqa: F811
 
 
 def test_cli_allows_only_the_named_tools(monkeypatch):
-    from jobs_filter import classify
+    from kiasume import classify
     seen = []
 
     def run(cmd, **kw):

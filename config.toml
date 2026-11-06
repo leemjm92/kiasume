@@ -1,4 +1,4 @@
-# jobs-filter configuration, shared by everyone who clones the repo: politeness, sources,
+# kiasume configuration, shared by everyone who clones the repo: politeness, sources,
 # models. Machine-specific overrides go in config.local.toml (gitignored, merged over
 # this file; see config.local.example.toml).
 #
@@ -10,7 +10,7 @@
 
 [run]
 # Honest, identifiable UA. (careers.gov.sg 403s bare `curl/x` UAs; this one is accepted.)
-user_agent = "Mozilla/5.0 (compatible; jobs-filter/0.1; personal job search)"
+user_agent = "Mozilla/5.0 (compatible; kiasume/0.1; personal job search)"
 db_path = "data/jobs.db"
 reports_dir = "data/reports"
 
@@ -62,7 +62,7 @@ cooldown_h = 24.0
 # Rule filters, applied before any detail fetch or LLM call. Regexes, case-
 # insensitive. Sources can override any of these under [sources.X.filters].
 # Postings are never rejected for age (set max_age_days to change that).
-# After editing, `uv run jobs-filter refilter` re-checks stored rejects.
+# After editing, `uv run kiasume refilter` re-checks stored rejects.
 # ---------------------------------------------------------------------------
 [filters]
 title_exclude = [
@@ -340,7 +340,7 @@ name = "Binance"
 # LinkedIn guest (logged-out) endpoints. Your account is never involved.
 # LinkedIn's robots.txt disallows these paths and its User Agreement forbids
 # automated access - enabled at your request. Runs in sessions via
-# `jobs-filter linkedin-session` (not `fetch`): rounds 8-12 min apart (random),
+# `kiasume linkedin-session` (not `fetch`): rounds 8-12 min apart (random),
 # each with 2-3 random queries (next results page, newest first) and 6-10 random
 # detail fetches, until no query turns up anything new and the detail queue is
 # empty. Then nothing until a random time in the next morning's window.

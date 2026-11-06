@@ -60,7 +60,7 @@ def _collect(cfg: dict[str, Any], store: Store, only: list[str] | None, emit: Em
             if not src_cfg.get("enabled", False):
                 continue
             if src_cfg.get("session") and not only:
-                continue  # runs on its own schedule (e.g. `jobs-filter linkedin-session`)
+                continue  # runs on its own schedule (e.g. `kiasume linkedin-session`)
             if should_stop():
                 break
             rep = reports[name] = SourceReport()

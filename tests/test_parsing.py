@@ -1,11 +1,11 @@
 import json
 from datetime import date
 
-from jobs_filter.classify import build_posting_message
-from jobs_filter.filters import Rules
-from jobs_filter.models import Job, dedupe_key
-from jobs_filter.sources import ats, careers_gov, linkedin, mcf
-from jobs_filter.textutil import html_to_text
+from kiasume.classify import build_posting_message
+from kiasume.filters import Rules
+from kiasume.models import Job, dedupe_key
+from kiasume.sources import ats, careers_gov, linkedin, mcf
+from kiasume.textutil import html_to_text
 
 
 def test_html_to_text_drops_hidden_and_invisible():

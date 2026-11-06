@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from jobs_filter import applications, resume
-from jobs_filter.store import Store
+from kiasume import applications, resume
+from kiasume.store import Store
 from tests.test_web import DRAFT, env  # noqa: F401  (fixture)
 
 
@@ -19,7 +19,7 @@ def printed(monkeypatch):
         pages.append(html_text)
         return b"%PDF-fake " + str(len(pages)).encode()
 
-    monkeypatch.setattr("jobs_filter.resume.render_pdf", fake)
+    monkeypatch.setattr("kiasume.resume.render_pdf", fake)
     return pages
 
 
@@ -104,7 +104,7 @@ def test_applied_is_recorded_even_when_printing_fails(env, monkeypatch):  # noqa
     def broken(html_text, page):
         raise RuntimeError("Chrome is not installed")
 
-    monkeypatch.setattr("jobs_filter.resume.render_pdf", broken)
+    monkeypatch.setattr("kiasume.resume.render_pdf", broken)
     r = client.post("/api/applied", json={"id": "mcf:0"}).json()
     assert r["sent"] is None and "Chrome" in r["snapshot_error"]
     assert r["application"]["stage"] == "applied"

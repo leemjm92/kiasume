@@ -456,7 +456,7 @@ wheels = [
 ]
 
 [[package]]
-name = "jobs-filter"
+name = "kiasume"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

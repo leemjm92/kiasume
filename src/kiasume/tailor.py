@@ -105,6 +105,7 @@ _ADD_FIELDS = {"experience": ("company", "position", "location"), "education": (
 
 def new_item_id(change_id: str) -> str:
     """A new item's id, the same every time the proposal is built, so accepting it keeps it."""
+    # The project's old name, kept: the namespace is part of every added item's id.
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"jobs-filter:add_item:{change_id}"))
 
 

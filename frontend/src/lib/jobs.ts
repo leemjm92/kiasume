@@ -1,4 +1,4 @@
-// Follow a server-side job (jobs_filter/web/jobs.py) over SSE.
+// Follow a server-side job (kiasume/web/jobs.py) over SSE.
 //
 //   const job = useJob<Item>('rank', item => ...)
 //   await job.start('/api/rank', {})   // POSTs, then streams progress items into onItem

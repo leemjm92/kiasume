@@ -5,12 +5,12 @@ from pathlib import Path
 import httpx
 import pytest
 
-from jobs_filter import manual
-from jobs_filter.http import HostPolicy, PoliteClient
-from jobs_filter.models import Job
-from jobs_filter.pipeline import classify_one
-from jobs_filter.store import Store
-from jobs_filter.web import jobs as web_jobs
+from kiasume import manual
+from kiasume.http import HostPolicy, PoliteClient
+from kiasume.models import Job
+from kiasume.pipeline import classify_one
+from kiasume.store import Store
+from kiasume.web import jobs as web_jobs
 from tests.test_web import RESULT, env  # noqa: F401  (fixture)
 
 BODY = "We build agent platforms. " * 30
@@ -162,9 +162,9 @@ def _wait(job_id):
 
 def test_add_posting_route_saves_then_ranks(env, monkeypatch):  # noqa: F811
     cfg, client = env
-    monkeypatch.setattr("jobs_filter.manual.build_client", lambda cfg: client_for({"https://jobs.beta.io/1": (200, PAGE)}))
-    monkeypatch.setattr("jobs_filter.manual.run_claude_cli", Calls())
-    monkeypatch.setattr("jobs_filter.pipeline.make_backend", lambda cfg, **kw: FakeBackend())
+    monkeypatch.setattr("kiasume.manual.build_client", lambda cfg: client_for({"https://jobs.beta.io/1": (200, PAGE)}))
+    monkeypatch.setattr("kiasume.manual.run_claude_cli", Calls())
+    monkeypatch.setattr("kiasume.pipeline.make_backend", lambda cfg, **kw: FakeBackend())
     assert client.post("/api/postings/manual", json={"url": " ", "text": ""}).status_code == 400
 
     job = _wait(client.post("/api/postings/manual", json={"url": "https://jobs.beta.io/1"}).json()["id"])
@@ -177,11 +177,11 @@ def test_add_posting_route_saves_then_ranks(env, monkeypatch):  # noqa: F811
     assert [r["id"] for r in rows] == [added["id"]]
 
     # Already there (an existing posting by company + title): its id comes back, nothing new is stored.
-    monkeypatch.setattr("jobs_filter.manual.run_claude_cli", Calls({**PARSED, "title": "AI Engineer 0", "company": "Acme"}))
+    monkeypatch.setattr("kiasume.manual.run_claude_cli", Calls({**PARSED, "title": "AI Engineer 0", "company": "Acme"}))
     job = _wait(client.post("/api/postings/manual", json={"text": "AI Engineer 0 at Acme. " + BODY}).json()["id"])
     assert [i for i in job.items if i["type"] == "added"][0]["id"] == "mcf:0"
     assert job.items[-1] == {"type": "ranked", "done": 2, "total": 2, "id": "mcf:0"}  # already ranked: kept as is
 
-    monkeypatch.setattr("jobs_filter.manual.build_client", lambda cfg: client_for({}))
+    monkeypatch.setattr("kiasume.manual.build_client", lambda cfg: client_for({}))
     job = _wait(client.post("/api/postings/manual", json={"url": "https://jobs.beta.io/404"}).json()["id"])
     assert job.status == "error" and "Paste the posting's text" in job.error

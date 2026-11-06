@@ -1,4 +1,4 @@
-// Shapes returned by the jobs-filter API (src/jobs_filter/web/server.py).
+// Shapes returned by the kiasume API (src/kiasume/web/server.py).
 
 export type Fit = 'strong' | 'maybe' | 'weak' | 'no'
 export type Label = 'applied' | 'interested' | 'considering' | 'not_interested' | 'irrelevant'
@@ -25,7 +25,7 @@ export type PostingDetail = {
   tailored_resume: boolean; pending_changes: number; has_letter: boolean; sent: Sent[]; events: AppEvent[]
 }
 
-// The tracker (src/jobs_filter/tracker.py): what happened after you applied.
+// The tracker (src/kiasume/tracker.py): what happened after you applied.
 export type Stage = 'applied' | 'acknowledged' | 'assessment' | 'interview' | 'offer' | 'accepted' | 'declined'
   | 'rejected' | 'withdrawn'
 export type AppEvent = { id: number; stage: Stage; on_date: string; note: string | null; created_at: string

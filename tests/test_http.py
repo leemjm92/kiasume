@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from jobs_filter.http import HostPolicy, HostUnavailable, PoliteClient
+from kiasume.http import HostPolicy, HostUnavailable, PoliteClient
 
 
 class FakeTime:

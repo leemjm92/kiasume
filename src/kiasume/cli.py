@@ -134,10 +134,10 @@ def cmd_linkedin_session(args: argparse.Namespace, cfg: dict) -> int:
 LAUNCH_AGENTS = Path.home() / "Library/LaunchAgents"
 # launchd jobs: the LinkedIn checker (every 30 min) and the always-on web UI.
 SCHEDULED = {
-    "linkedin": {"label": "com.jobsfilter.linkedin", "args": ["linkedin-session"], "log": "linkedin-session.log",
+    "linkedin": {"label": "com.kiasume.linkedin", "args": ["linkedin-session"], "log": "linkedin-session.log",
                  # Check every 30 min; the command exits at once unless a session is due.
                  "keys": "<key>StartInterval</key><integer>1800</integer>"},
-    "ui": {"label": "com.jobsfilter.ui", "args": ["ui"], "log": "ui.log",
+    "ui": {"label": "com.kiasume.ui", "args": ["ui"], "log": "ui.log",
            # Start at login, restart if it ever exits (at most every 10s).
            "keys": "<key>RunAtLoad</key><true/>\n  <key>KeepAlive</key><true/>\n"
                    "  <key>ThrottleInterval</key><integer>10</integer>"},
@@ -159,7 +159,7 @@ def render_plist(name: str, uv: str, root: Path, log: Path, path_env: str) -> st
   <key>ProgramArguments</key>
   <array>
     <string>{uv}</string><string>run</string><string>--project</string><string>{root}</string>
-    <string>jobs-filter</string>{args}
+    <string>kiasume</string>{args}
   </array>
   <key>WorkingDirectory</key><string>{root}</string>
   <!-- launchd's default PATH lacks uv and claude (Rank / Draft need it). -->
@@ -274,7 +274,7 @@ def cmd_user(args: argparse.Namespace, cfg: dict) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="jobs-filter")
+    p = argparse.ArgumentParser(prog="kiasume")
     p.add_argument("--config", type=Path)
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -342,7 +342,7 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("ui", help="web UI for triage, marking, fetch/rank and drafts")
     sp.add_argument("--host", default="127.0.0.1")
     sp.add_argument("--port", type=int, default=18780)
-    sp.add_argument("--token", help="required when binding beyond localhost (or set JOBS_FILTER_TOKEN)")
+    sp.add_argument("--token", help="required when binding beyond localhost (or set KIASUME_TOKEN)")
     sp.set_defaults(fn=cmd_ui)
 
     sp = sub.add_parser("mark", help="record your verdict; fed back to the classifier as calibration")

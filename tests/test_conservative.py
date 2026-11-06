@@ -3,14 +3,14 @@ import random
 import httpx
 import pytest
 
-from jobs_filter.classify import normalise
-from jobs_filter.config import load_config
-from jobs_filter.filters import Rules
-from jobs_filter.http import HostPolicy, HostUnavailable
-from jobs_filter.models import Job
-from jobs_filter.pipeline import refilter
-from jobs_filter.sources.linkedin import LinkedInGuest
-from jobs_filter.store import Store
+from kiasume.classify import normalise
+from kiasume.config import load_config
+from kiasume.filters import Rules
+from kiasume.http import HostPolicy, HostUnavailable
+from kiasume.models import Job
+from kiasume.pipeline import refilter
+from kiasume.sources.linkedin import LinkedInGuest
+from kiasume.store import Store
 from tests.test_http import make_client, robots_ok
 
 

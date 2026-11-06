@@ -216,7 +216,7 @@ class PoliteClient:
             state.crawl_delay = float(delay)
 
     def _robots_agent(self) -> str:
-        return "jobs-filter"
+        return "kiasume"
 
     def _robots_allows(self, state: _HostState, url: str) -> bool:
         if state.robots is None:

@@ -1,6 +1,6 @@
 import pytest
 
-from jobs_filter import config
+from kiasume import config
 
 
 @pytest.fixture(autouse=True)

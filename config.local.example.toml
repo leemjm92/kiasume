@@ -10,4 +10,4 @@ admin = "yourname"   # your profile id: a short lowercase slug, your folder unde
 # enabled = true
 
 # [ui]
-# public_url = "https://<mac-name>.<tailnet>.ts.net:8780"   # for setup links printed by `jobs-filter user invite`
+# public_url = "https://<mac-name>.<tailnet>.ts.net:8780"   # for setup links printed by `kiasume user invite`
