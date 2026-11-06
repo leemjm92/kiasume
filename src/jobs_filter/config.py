@@ -9,11 +9,25 @@ from .http import HostPolicy, PoliteClient
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = ROOT / "config.toml"
+LOCAL_CONFIG = ROOT / "config.local.toml"  # gitignored: who the admin is, this Mac's URL
+
+
+def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    """Tables merge key by key; anything else (lists included) is replaced."""
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
 
 
 def load_config(path: Path | None = None) -> dict[str, Any]:
+    """config.toml, or `path`; the default one gets config.local.toml merged over it."""
     with open(path or DEFAULT_CONFIG, "rb") as f:
-        return tomllib.load(f)
+        cfg = tomllib.load(f)
+    if path is None and LOCAL_CONFIG.exists():
+        with open(LOCAL_CONFIG, "rb") as f:
+            cfg = _merge(cfg, tomllib.load(f))
+    return cfg
 
 
 def _policy(base: HostPolicy, raw: dict[str, Any]) -> HostPolicy:

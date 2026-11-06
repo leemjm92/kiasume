@@ -1,5 +1,12 @@
-# jobs-filter configuration. Everything you'd normally want to tweak lives here
-# or in profile.md.
+# jobs-filter configuration, shared by everyone who clones the repo: politeness, sources,
+# models. Machine-specific overrides go in config.local.toml (gitignored, merged over
+# this file; see config.local.example.toml).
+#
+# Search terms and title filters (the `queries` and `title_include` / `title_exclude`
+# lists below) apply only to an admin who searches from config.toml: the original
+# author's setup. Everyone else, including the admin of a fresh install, sets theirs
+# during onboarding in the UI and edits them under Settings. The company boards under
+# [sources.ats] are fetched for everyone, plus each person's own.
 
 [run]
 # Honest, identifiable UA. (careers.gov.sg 403s bare `curl/x` UAs; this one is accepted.)
@@ -339,7 +346,7 @@ name = "Binance"
 # empty. Then nothing until a random time in the next morning's window.
 # Request pacing and the block/cooldown rules are in the host policy above.
 [sources.linkedin]
-enabled = true
+enabled = false                # opt in (README: "LinkedIn: use at your own risk"), then install its schedule
 session = true
 ignore_robots = true
 location = "Singapore"
@@ -384,7 +391,7 @@ timeout_s = 300
 # ---------------------------------------------------------------------------
 # Application drafts (the UI's Draft button only): resume edits, a cover letter
 # and, when the model thinks it's worth it, a tailored copy of your resume, for
-# postings you marked applied/interested. Written to data/applications/<id>/ -
+# postings you marked applied/interested. Written to data/users/<id>/applications/<id>/ -
 # review before sending.
 # ---------------------------------------------------------------------------
 [applications]
@@ -413,15 +420,16 @@ model = "claude-haiku-5-5"
 effort = "low"
 
 # ---------------------------------------------------------------------------
-# Profiles. The admin is the original single user: their search terms and title
-# filters are the ones above; everyone else sets theirs in the UI (Settings).
+# Profiles. The admin is the first user, created on the first start under this id;
+# on a fresh install they go through onboarding in the UI like everyone else.
 # Each user's resume, profile and applications live in data/users/<id>/.
+# Set your own admin id (and [ui] public_url) in config.local.toml, before the first start.
 # ---------------------------------------------------------------------------
 [users]
 admin = "admin"
 
 [ui]
-public_url = "https://<mac-name>.<tailnet>.ts.net:8780"   # for setup links from the command line
+public_url = "http://127.0.0.1:18780"   # for setup links from the command line
 
 # New-profile onboarding: parsing an uploaded PDF and drafting the profile / search terms.
 [onboarding]

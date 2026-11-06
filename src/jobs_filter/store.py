@@ -366,6 +366,10 @@ class Store:
                         (pw_hash, datetime.now(UTC).isoformat(), user_id))
         self.db.commit()
 
+    def set_user_name(self, user_id: str, name: str) -> None:
+        self.db.execute("UPDATE users SET name = ? WHERE id = ?", (name, user_id))
+        self.db.commit()
+
     def user_settings(self, user_id: str) -> dict[str, Any]:
         row = self.user(user_id)
         return json.loads(row["settings"]) if row else {}

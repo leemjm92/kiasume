@@ -2,6 +2,8 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+.ruff_cache/
+.DS_Store
 
 # Collected postings, classifications and reports (personal data)
 data/
@@ -14,3 +16,13 @@ profile.md
 
 # Interview prep notes (research on real people)
 resume-prep/
+
+# Machine-specific config: your admin id, this Mac's tailnet URL (see config.local.example.toml)
+config.local.toml
+
+# Stray databases outside data/ (e.g. a run from the wrong directory)
+*.db
+*.db.bak*
+
+# Local experiments that depend on other projects on this machine
+experiments/

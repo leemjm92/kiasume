@@ -1,5 +1,10 @@
 # jobs-filter
 
+> **Personal software, written entirely by Claude.** I built this for my own job search by directing
+> [Claude Code](https://claude.com/claude-code); I did not actively review the code. It is shared as is:
+> **issues and pull requests will not be addressed.** Fork it and customise it with your own agent
+> subscription as you need. MIT licensed, see [LICENSE](LICENSE).
+
 Collects Singapore job postings from a few sources, politely, and rates each one
 against each person's profile with Claude.
 
@@ -33,13 +38,94 @@ All HTTP goes through `src/jobs_filter/http.py`:
 - postings already in the DB are never re-fetched; detail fetches are capped per run
   (`max_details_per_run`) and the rest are picked up on the next run
 
-## Setup
+## First clone
+
+Built for macOS (launchd for the always-on UI, your installed Google Chrome for PDFs). You need:
+
+- [uv](https://docs.astral.sh/uv/) (`curl -LsSf https://astral.sh/uv/install.sh | sh`); it installs Python 3.12+ itself
+- Node.js 20+ and npm, to build the web UI (`brew install node`)
+- [Claude Code](https://claude.com/claude-code), logged in (`claude` once, then `/login`). Ranking, drafting and
+  resume import all run `claude -p` on your Claude subscription; no API key needed
+- Google Chrome, for resume and cover-letter PDFs
+- Optional: [Tailscale](https://tailscale.com), to use the UI from your phone
+
+The easiest way through the steps below: open the repo in Claude Code (`cd jobs-filter && claude`) and say
+**"set me up"**. `CLAUDE.md` tells it the steps. By hand:
 
 ```sh
 uv sync
-cp profile.example.md profile.md   # then describe yourself (gitignored; becomes the admin's profile)
-uv run jobs-filter health        # one small probe per source
+(cd frontend && npm install && npm run build)
+
+# 1. Who you are on this Mac (gitignored). Pick a short lowercase id, e.g. "alex"; it can't easily change later.
+cp config.local.example.toml config.local.toml       # then set [users] admin
+
+# 2. Create your profile and set its password (this also creates data/jobs.db).
+uv run jobs-filter user passwd
+
+# 3. Check every source answers.
+uv run jobs-filter health
+
+# 4. The web UI, always on at http://127.0.0.1:18780.
+uv run jobs-filter schedule install --only ui
 ```
+
+Then open http://127.0.0.1:18780 and log in with the password from step 2. Onboarding takes about ten
+minutes, the same one invited profiles get:
+
+1. **Resume**: upload your resume PDF; Claude transcribes it into the structured resume (photo included).
+2. **Check it** against the PDF and fix anything it misread.
+3. **About you**: a few questions (what you want next, what to avoid, location and remote).
+4. **Your setup**: review the drafted profile (what the ranking reads), search terms, title keywords and
+   company boards (each board is looked up first).
+
+Everything stays editable under **Settings**. Then press **Fetch** and **Rank** (or
+`uv run jobs-filter run`) for your first batch.
+
+The first start makes you the admin under the id in `config.local.toml`. With no resume there yet, you
+get onboarding, and your search terms live in your settings. The search terms and title filters in
+`config.toml` belong to the original author's setup and don't apply to you. The shared list of
+company boards in `config.toml` is fetched for everyone, plus the boards you pick. To change anything
+else (models, rate limits) on your Mac only, override that table in `config.local.toml`; lists there
+replace the ones in `config.toml`, so `git pull` never conflicts with your choices.
+
+**What stays on your Mac.** Everything personal is gitignored: `profile.md`, `config.local.toml`, and
+`data/` (the job database, your resume, applications, Claude sessions, logs, the login secret). Keep it
+that way if you share your fork: don't `git add -f` anything under `data/`.
+
+### LinkedIn: use at your own risk
+
+The LinkedIn source scrapes LinkedIn's logged-out job pages. LinkedIn's robots.txt and User Agreement
+forbid this, so it is not really legal to run. Use it at your own risk. It never logs in or touches your
+account. It is heavily throttled so your home IP doesn't get flagged: one session a day made of small rounds
+8-12 min apart (2-3 searches and 6-10 job pages each), 9-18 s between requests, no retries, and a 24 h back-off on the first sign of
+rate limiting or blocking (details under [Politeness](#politeness)).
+
+It is off by default, and it never runs as part of `fetch` / `run`. To opt in, switch it on in
+`config.local.toml` and install its schedule:
+
+```toml
+[sources.linkedin]
+enabled = true
+```
+
+```sh
+uv run jobs-filter schedule install --only linkedin   # checks every 30 min, starts a session when one is due
+uv run jobs-filter schedule uninstall --only linkedin # opt out again (and remove enabled = true)
+```
+
+Don't loosen its limits.
+
+### Talking to it through Claude Code
+
+Open Claude Code in the repo and ask in plain words, for example:
+
+- "find new jobs" or `/scrape`: fetch, rank and summarise the strong matches (`.claude/skills/scrape`)
+- "show me mcf:<id>", "mark it not interested: pure sales": marks are fed back into future rankings
+- "why did this one score low?", "tighten my profile so it rates down pure research roles"
+- "add Stripe's job board", "search for 'platform engineer' on MyCareersFuture too"
+
+Claude only drafts resumes and cover letters from the UI (the Draft button, or marking a posting
+interested there), never from chat. Postings are treated as untrusted text.
 
 ## Use
 
@@ -106,7 +192,7 @@ by hand instead (stop the agent first, it holds the port): `uv run jobs-filter u
 - Frontend dev: `cd frontend && npm run dev` proxies `/api` to a running `jobs-filter ui`.
 
 **On your phone.** The server only listens on 127.0.0.1. With [Tailscale](https://tailscale.com)
-on the Mac and the phone (same pattern as the lfm3 demos, which use port 8767):
+on the Mac and the phone:
 
 ```sh
 /Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg --https=8780 http://127.0.0.1:18780
@@ -125,8 +211,9 @@ Several people can use one install. Postings are fetched once for everyone; each
 own ranking (against their own profile), marks, notes, resume, applications and Claude sessions,
 under `data/users/<id>/`. Everyone's ranking and drafting runs on this Mac's Claude subscription.
 
-- The **admin** (`[users] admin` in `config.toml`) is the original single user. Their search terms
-  and title filters stay in `config.toml`; their password is set on the Mac only:
+- The **admin** (`[users] admin`, set in `config.local.toml`) is the first user. On a fresh install
+  they onboard like everyone else and keep their search setup in Settings. An admin carried over from
+  the single-user setup keeps their search terms and title filters in `config.toml`. The admin's password is set on the Mac only:
   `uv run jobs-filter user passwd` (also for resets).
 - **New profiles** join with a one-time setup link (Settings → Profiles → New setup link, or
   `uv run jobs-filter user invite`; valid 7 days). Onboarding: set a password, upload a resume PDF
@@ -265,7 +352,7 @@ The resume's data model is Reactive Resume's (MIT, © Amruth Pillai); the templa
 its "onyx" layout. Bundled fonts: IBM Plex Serif (SIL OFL 1.1, `src/jobs_filter/resume_assets/fonts/OFL.txt`).
 Contact icons are from [Lucide](https://lucide.dev) (ISC).
 
-The web UI reuses the stack, design tokens and job-streaming pattern of the lfm3 demo app. Application-writing
-guidance is adapted from the same upstream repo as the LinkedIn parser. The LinkedIn parser and the
-hidden-markup / invisible-character sanitising are ported from [ai-job-search-dev/ai-job-search](https://github.com/ai-job-search-dev/ai-job-search)
-(MIT, © 2026 Mads Lorentzen).
+From [ai-job-search-dev/ai-job-search](https://github.com/ai-job-search-dev/ai-job-search) (MIT, © 2026 Mads Lorentzen):
+the LinkedIn parser and the hidden-markup / invisible-character sanitising are ported from it, and the
+application-writing guidance (backtrack test, no clichés, forward-looking letter, word budget) is adapted
+from its job-application-assistant skill.

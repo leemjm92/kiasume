@@ -1,7 +1,6 @@
 """Server-side jobs with live progress over Server-Sent Events.
 
-Adapted from the lfm3 demo server (app/jobs.py). There a job is a list of steps; here it is
-one long function (a fetch, a classify run, a draft) that reports progress through `emit`.
+A job is one long function (a fetch, a classify run, a draft) that reports progress through `emit`.
 The function runs on a worker thread, so it keeps going if the phone sleeps or the tab
 closes. Clients follow GET /api/jobs/{id}/events: every emitted item is an `item` event whose
 SSE id is its index, so a reconnecting EventSource (Last-Event-ID) or a reloaded page

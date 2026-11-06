@@ -219,3 +219,55 @@ def test_to_resume_renders_like_the_admins():
     page = resume.render_html(data, "a4")
     assert "Built dashboards for 30 teams" in page and "Statistics" in page
     assert "[experience.1] Shopee | Data Analyst | 2022 - Present" in resume.to_text(data)
+
+
+
+def test_fresh_admin_onboards_and_searches_from_settings(tmp_path):
+    """A fresh install (no resume yet): the admin goes through onboarding like an invited profile, and
+    their search terms come from their settings, not config.toml's."""
+    cfg = copy.deepcopy(load_config())
+    cfg["run"]["db_path"] = str(tmp_path / "jobs.db")
+    cfg["classifier"]["profile"] = str(tmp_path / "profile.md")  # none yet
+    cfg["sources"]["mcf"]["queries"] = ["config term"]
+    client = TestClient(create_app(cfg))
+    login(cfg, client, "admin")
+    assert client.get("/api/auth/me").json() == {"id": "admin", "name": "Admin", "is_admin": True, "onboarded": False}
+    store = Store(tmp_path / "jobs.db")
+    assert users.user_queries(cfg, store, "mcf") == {}  # nothing fetched for them until they're set up
+    assert "config" not in client.get("/api/me/settings").json()
+    r = client.post("/api/me/settings", json={"profile": "Wants data roles.", "queries": ["data analyst"],
+                                               "title_include": ["analy"], "onboarded": True})
+    assert r.status_code == 200
+    assert client.get("/api/auth/me").json()["onboarded"] is True
+    assert users.user_queries(cfg, store, "mcf") == {"admin": ["data analyst"]}
+    rules = Rules.from_config({}, titles=users.compiled_title_rules(cfg, store, "mcf"))
+    assert rules.reject_reason(Job(source="mcf", native_id="1", url="u", title="Data Analyst", company="A",
+                                   location="Singapore")) is None
+    assert "no include" in rules.reject_reason(Job(source="mcf", native_id="2", url="u", title="Chef", company="A",
+                                                   location="Singapore"))
+
+
+def test_fresh_admin_is_named_from_their_resume(tmp_path, monkeypatch):
+    cfg = copy.deepcopy(load_config())
+    cfg["run"]["db_path"] = str(tmp_path / "jobs.db")
+    cfg["classifier"]["profile"] = str(tmp_path / "profile.md")
+    client = TestClient(create_app(cfg))
+    login(cfg, client, "admin")
+    monkeypatch.setattr(onboard, "parse_resume", lambda ucfg, pdf: {"basics": {"name": "Alex Tan"}})
+    job = client.post("/api/onboarding/resume", json={"pdf_base64": base64.b64encode(b"%PDF-1.4 x").decode()}).json()
+    with client.stream("GET", f"/api/jobs/{job['id']}/events") as r:
+        r.read()
+    assert client.get("/api/auth/me").json()["name"] == "Alex Tan"
+
+
+def test_anyone_can_change_their_display_name(tmp_path):
+    cfg = copy.deepcopy(load_config())
+    cfg["run"]["db_path"] = str(tmp_path / "jobs.db")
+    cfg["classifier"]["profile"] = str(tmp_path / "profile.md")
+    client = TestClient(create_app(cfg))
+    login(cfg, client, "admin")
+    assert client.post("/api/me/settings", json={"name": "  Alex   Tan "}).status_code == 200
+    assert client.get("/api/auth/me").json()["name"] == "Alex Tan"
+    assert client.get("/api/auth/profiles").json()[0] == {"id": "admin", "name": "Alex Tan", "is_admin": True,
+                                                         "has_password": True}
+    assert client.post("/api/me/settings", json={"name": " "}).status_code == 400

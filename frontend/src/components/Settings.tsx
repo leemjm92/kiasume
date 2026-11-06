@@ -16,7 +16,7 @@ import { toast } from '@/lib/toast'
 
 type Settings = SearchSettings & {
   profile: string; is_admin: boolean
-  config?: { mcf: string[]; workday?: string[]; linkedin: string[]; title_exclude: string[] }
+  config?: { mcf: string[]; workday?: string[]; linkedin: string[]; title_exclude: string[] }  // admin searching from config.toml
 }
 
 export function SettingsPage({ me }: { me: Me }) {
@@ -27,8 +27,9 @@ export function SettingsPage({ me }: { me: Me }) {
       <div className="flex w-full max-w-4xl flex-col gap-6">
         <h2 className="text-lg font-medium">Settings · {me.name}</h2>
         {!q.data ? <Skeleton className="h-96" /> : <>
+          <NameSection key={me.name} name={me.name} />
           <ProfileSection key={q.data.profile} text={q.data.profile} />
-          {q.data.is_admin ? <ConfigSearch c={q.data.config!} /> : <SearchSection key={JSON.stringify(q.data.queries)} s={q.data} />}
+          {q.data.config ? <ConfigSearch c={q.data.config} /> : <SearchSection key={JSON.stringify(q.data.queries)} s={q.data} />}
           {!me.is_admin && <PasswordSection />}
           {me.is_admin && <UsersSection />}
         </>}
@@ -46,6 +47,25 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
       </div>
       {children}
     </section>
+  )
+}
+
+function NameSection({ name }: { name: string }) {
+  const qc = useQueryClient()
+  const [value, setValue] = useState(name)
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    await api('/api/me/settings', { name: value })
+    void qc.invalidateQueries({ queryKey: ['me'] })
+    toast('Name saved', 'success')
+  }
+  return (
+    <Section title="Your name" hint="Shown in the app and on the profile picker. Your profile id stays the same.">
+      <form className="flex gap-2" onSubmit={e => void save(e)}>
+        <Input value={value} onChange={e => setValue(e.target.value)} className="max-w-xs" autoComplete="name" />
+        <Button size="sm" type="submit" disabled={value.trim() === name || !value.trim()}><SaveIcon />Save</Button>
+      </form>
+    </Section>
   )
 }
 

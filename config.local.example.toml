@@ -1,0 +1,13 @@
+# Copy to config.local.toml (gitignored) and fill in. Merged over config.toml, table by
+# table, so anything here wins. Your search terms aren't set here: onboarding in the UI
+# sets them, and Settings edits them.
+
+[users]
+admin = "yourname"   # your profile id: a short lowercase slug, your folder under data/users/. Set it before the first start
+
+# LinkedIn is off by default; read README.md "LinkedIn: use at your own risk" first.
+# [sources.linkedin]
+# enabled = true
+
+# [ui]
+# public_url = "https://<mac-name>.<tailnet>.ts.net:8780"   # for setup links printed by `jobs-filter user invite`

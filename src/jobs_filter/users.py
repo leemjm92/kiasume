@@ -2,15 +2,18 @@
 
 Postings are one shared pool. Each user has their own ranking of it (against their own
 profile.md), their own marks, resume, applications and Claude sessions, under
-data/users/<id>/. The admin (super user) is the original single user: their search terms and
-title filters stay in config.toml; everyone else's live in their settings:
+data/users/<id>/. The admin (super user) is the first user. An admin who started from the
+single-user setup keeps their search terms and title filters in config.toml; an admin created on a
+fresh install ("own_search") goes through onboarding like everyone else, and theirs live in their
+settings, as everyone else's do:
 
     {"queries": [...],          # MyCareersFuture, public service Workday and LinkedIn search terms
      "title_include": [...],    # keywords a title must contain (on every source, so the other
                                 #   users' search results don't all land in their queue)
      "title_exclude": [...],    # keywords that drop a title anywhere
      "companies": [{"ats", "slug", "name"}],  # extra company boards
-     "onboarded": bool}
+     "onboarded": bool,
+     "own_search": bool}         # the admin only: search from these settings, not config.toml
 
 A posting is fetched if any user's filters keep it; each user ranks and sees only what their
 own filters keep. LinkedIn rounds take turns between users' search terms.
@@ -148,7 +151,7 @@ def title_rules(cfg: dict[str, Any], user: sqlite3.Row, source: str) -> tuple[li
     """(include, exclude) title regexes for one user on one source (ats covers the company boards)."""
     source = ATS_FAMILY.get(source, source)
     src_filters = cfg.get("sources", {}).get(source, {}).get("filters", {})
-    if user["is_admin"]:
+    if config_search(user):
         return (list(src_filters.get("title_include", [])),
                 [*cfg.get("filters", {}).get("title_exclude", []), *src_filters.get("title_exclude", [])])
     s = json.loads(user["settings"] or "{}")
@@ -187,9 +190,14 @@ def visible_to(cfg: dict[str, Any], user: sqlite3.Row):
     return check
 
 
+def config_search(user: sqlite3.Row) -> bool:
+    """The admin from the single-user setup: their search terms and title filters are config.toml's."""
+    return bool(user["is_admin"]) and not json.loads(user["settings"] or "{}").get("own_search")
+
+
 def onboarded(store: Store) -> list[sqlite3.Row]:
-    """Users whose search setup counts for fetching (the admin always does)."""
-    return [u for u in store.users() if u["is_admin"] or json.loads(u["settings"] or "{}").get("onboarded")]
+    """Users whose search setup counts for fetching (a config.toml admin always does)."""
+    return [u for u in store.users() if config_search(u) or json.loads(u["settings"] or "{}").get("onboarded")]
 
 
 def user_queries(cfg: dict[str, Any], store: Store, source: str) -> dict[str, list[str]]:
@@ -197,7 +205,7 @@ def user_queries(cfg: dict[str, Any], store: Store, source: str) -> dict[str, li
     (before there are users: config's, under "")."""
     out = {"": list(cfg.get("sources", {}).get(source, {}).get("queries", []))} if not store.users() else {}
     for u in onboarded(store):
-        if u["is_admin"]:
+        if config_search(u):
             out[u["id"]] = list(cfg.get("sources", {}).get(source, {}).get("queries", []))
         else:
             out[u["id"]] = [q for q in json.loads(u["settings"] or "{}").get("queries", []) if q.strip()]
@@ -222,7 +230,8 @@ def source_config(cfg: dict[str, Any], store: Store, source: str) -> dict[str, A
 # -- first run with users --------------------------------------------------------------------------
 
 def ensure_admin(cfg: dict[str, Any], store: Store) -> str | None:
-    """Create the admin from the single-user setup the first time; returns a summary if it did."""
+    """Create the admin the first time: from the single-user setup if there is one (search terms in
+    config.toml), else a fresh admin who goes through onboarding. Returns a summary if it did."""
     if store.users():
         return None
     uid = admin_id(cfg)
@@ -244,6 +253,9 @@ def ensure_admin(cfg: dict[str, Any], store: Store) -> str | None:
     name = uid.title()
     if (d / "resume.json").exists():
         name = json.loads((d / "resume.json").read_text()).get("basics", {}).get("name") or name
+    if not (d / "resume.json").exists():  # a fresh install: onboarding in the UI
+        store.add_user(uid, name, is_admin=True, settings={"onboarded": False, "own_search": True})
+        return f"created admin {uid!r}; log in to the UI to set up your profile"
     store.add_user(uid, name, is_admin=True, settings={"onboarded": True})
     marks, ranks = store.copy_single_user_data(uid)
     return f"created admin {uid!r}: {marks} marks, {ranks} rankings; moved {', '.join(moved) or 'nothing'}"

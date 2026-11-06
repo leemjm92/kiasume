@@ -42,7 +42,7 @@ class FakeLinkedIn:
 
 def make_session(tmp_path, fake, queries=("a", "b", "c")):
     cfg = load_config()
-    cfg["sources"]["linkedin"] = {**cfg["sources"]["linkedin"], "queries": list(queries)}
+    cfg["sources"]["linkedin"] = {**cfg["sources"]["linkedin"], "enabled": True, "queries": list(queries)}  # off in config.toml
     store = Store(tmp_path / "db.sqlite")
     sleeps: list[float] = []
 
@@ -117,3 +117,8 @@ def test_queries_added_mid_session_join_it(tmp_path):
     session.src_cfg["queries"].append("d")
     assert session.run() == "done"
     assert set(session.state()["queries"]) == {"a", "b", "c", "d"}
+
+
+def test_linkedin_is_off_until_you_opt_in(tmp_path):
+    session = LinkedInSession(load_config(), Store(tmp_path / "db.sqlite"))
+    assert session.ready() == (False, "linkedin is disabled in config.toml")

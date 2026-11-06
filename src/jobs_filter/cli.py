@@ -248,7 +248,7 @@ def cmd_user(args: argparse.Namespace, cfg: dict) -> int:
         for u in store.users():
             st = json.loads(u["settings"] or "{}")
             print(f"{u['id']:16} {u['name']:24} {'admin' if u['is_admin'] else ''}"
-                  f"{'' if u['pw_hash'] else ' (no password)'}{'' if u['is_admin'] or st.get('onboarded') else ' (setting up)'}")
+                  f"{'' if u['pw_hash'] else ' (no password)'}{'' if users.config_search(u) or st.get('onboarded') else ' (setting up)'}")
         return 0
     if args.action == "invite":
         token = users.new_invite(store, users.admin_id(cfg))

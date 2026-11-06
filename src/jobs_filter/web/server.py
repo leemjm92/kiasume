@@ -192,6 +192,7 @@ class Company(BaseModel):
 
 
 class SettingsBody(BaseModel):
+    name: str | None = None
     profile: str | None = None
     queries: list[str] | None = None
     title_include: list[str] | None = None
@@ -275,7 +276,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
     def who(user: sqlite3.Row) -> dict[str, Any]:
         settings = json.loads(user["settings"] or "{}")
         return {"id": user["id"], "name": user["name"], "is_admin": bool(user["is_admin"]),
-                "onboarded": bool(user["is_admin"] or settings.get("onboarded"))}
+                "onboarded": bool(users.config_search(user) or settings.get("onboarded"))}
 
     # -- auth: profiles, login, setup links, resets ------------------------------------------------
 
@@ -378,7 +379,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
                "queries": st.get("queries", []), "title_include": st.get("title_include", []),
                "title_exclude": st.get("title_exclude", []), "companies": st.get("companies", []),
                "has_resume": Path(m.cfg["applications"]["resume"]).exists()}
-        if m.is_admin:  # yours live in config.toml
+        if users.config_search(m.row):  # yours live in config.toml
             src = cfg.get("sources", {})
             out["config"] = {"mcf": src.get("mcf", {}).get("queries", []),
                              "workday": src.get("workday", {}).get("queries", []),
@@ -388,6 +389,10 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
 
     @app.post("/api/me/settings")
     def save_settings(body: SettingsBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
+        if body.name is not None:  # the display name; the id (and folder) stays
+            if not (name := " ".join(body.name.split())):
+                raise HTTPException(400, "enter your name")
+            s.set_user_name(m.id, name[:80])
         if body.profile is not None:
             path = profile_path(m)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -398,7 +403,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         clean = lambda xs: list(dict.fromkeys(x.strip() for x in xs if x.strip()))  # noqa: E731
         for key in ("queries", "title_include", "title_exclude"):
             if (val := getattr(body, key)) is not None:
-                if m.is_admin:
+                if users.config_search(m.row):
                     raise HTTPException(400, "your search terms and filters live in config.toml")
                 st[key] = clean(val)
         if body.companies is not None:
@@ -446,6 +451,12 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         def run(job: jobs.Job) -> Any:
             job.emit({"type": "start", "done": 0, "total": 1})
             data = onboard.parse_resume(m.cfg, pdf)
+            if m.is_admin and not users.config_search(m.row) and m.row["name"] == m.id.title() and data["basics"].get("name"):
+                s = Store(db_path)  # a fresh admin was named after their id; invited profiles chose a name
+                try:
+                    s.set_user_name(m.id, data["basics"]["name"])
+                finally:
+                    s.close()
             job.emit({"type": "parsed", "done": 1, "total": 1, "name": data["basics"]["name"]})
             return {"name": data["basics"]["name"]}
 
