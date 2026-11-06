@@ -81,6 +81,50 @@ def test_review_marks_show_the_diff_and_click_targets():
     assert "jf-pick" not in resume.render_html(prop, "a4")  # PDFs have no review markup
 
 
+def test_add_item_adds_a_new_item_where_asked_and_shows_it_as_added():
+    changes = _changes(
+        {"ref": "projects", "action": "add_item", "text": "Job tool | Oct 2026 - Present\nRanks postings <fast>\n- Built with Claude Code"},
+        {"ref": "experience", "action": "add_item", "original": "experience.1", "text": "MOM | AI Engineer | 2027"},
+        {"ref": "projects", "action": "insert_after", "text": "Old-style | 2025\nA line"},  # what Claude tried first
+        {"ref": "awards", "action": "add_item", "text": "Prize | 2024"},  # an empty section
+        {"ref": "nope", "action": "add_item", "text": "X | 2020"},
+        {"ref": "projects", "action": "add_item", "text": "  "})
+    assert changes[2]["action"] == "add_item"
+    prop, applied = tailor.proposed(RESUME, changes)
+    assert list(applied.values()) == [True] * 4 + [False, False]
+    projects = prop["sections"]["projects"]["items"]
+    assert [it["name"] for it in projects] == ["Old-style", "Job tool", "Chatbot"]  # each first, latest on top
+    job = projects[1]
+    assert job["period"] == "Oct 2026 - Present" and job["hidden"] is False and job["options"] == {}
+    assert job["description"] == "<p>Ranks postings &lt;fast&gt;</p><ul><li><p>Built with Claude Code</p></li></ul>"
+    exp = prop["sections"]["experience"]["items"]
+    assert [it["id"] for it in exp][0] == "e1" and (exp[1]["company"], exp[1]["position"], exp[1]["period"]) == \
+        ("MOM", "AI Engineer", "2027")
+    assert prop["sections"]["awards"]["items"][0]["name"] == "Prize"
+    assert tailor.label(changes[0], RESUME) == "Projects: new item, Job tool"
+
+    # The new item keeps its id between builds, so accepting it is the item the review showed.
+    _, marks = tailor.review_marks(RESUME, changes[:1], [])
+    assert marks.items[job["id"]] == ("will-add", changes[0]["id"])
+    accepted = tailor.accept(RESUME, changes, changes[0]["id"])
+    assert accepted["sections"]["projects"]["items"][0]["id"] == job["id"]
+    assert tailor.proposed(accepted, changes[:1])[0]["sections"]["projects"]["items"] == accepted["sections"]["projects"]["items"]
+    page = resume.render_html(prop, "a4", marks=marks)
+    assert "will-add" in page and "Job tool" in page
+
+    # Placed after an item that has since gone: it no longer applies.
+    gone = copy.deepcopy(RESUME)
+    gone["sections"]["experience"]["items"] = gone["sections"]["experience"]["items"][1:]
+    assert tailor.proposed(gone, changes[1:2])[1][changes[1]["id"]] is False
+
+
+def test_letter_links_are_clickable_and_other_markup_is_escaped():
+    page = resume.letter_html("I read [ORCA Part 1](https://blog.ai.gov.sg/orca/) and **liked** <b>it</b>.\n\n"
+                              "- [bad](javascript:alert(1))")
+    assert '<a href="https://blog.ai.gov.sg/orca/">ORCA Part 1</a>' in page and "<b>liked</b>" in page
+    assert "&lt;b&gt;it&lt;/b&gt;" in page and 'href="javascript' not in page
+
+
 def test_render_html_respects_hidden_and_escapes():
     data = json.loads(json.dumps(RESUME))
     data["basics"]["name"] = "Mel <script>alert(1)</script>"
@@ -141,6 +185,11 @@ def test_letter_and_resume_in_one_pdf(env, monkeypatch):  # noqa: F811
     assert 'filename="Alex Cover Letter and Resume - Acme.pdf"' in r.headers["content-disposition"]
     with pymupdf.open(stream=r.content, filetype="pdf") as doc:
         assert [p.get_text().strip() for p in doc] == ["letter a4", "resume free"]
+    r = client.get("/api/application/letter.pdf", params={"id": "mcf:0"})
+    assert 'filename="Alex Cover Letter - Acme.pdf"' in r.headers["content-disposition"]
+    with pymupdf.open(stream=r.content, filetype="pdf") as doc:
+        assert [p.get_text().strip() for p in doc] == ["letter a4"]
+    assert client.get("/api/application/letter.pdf", params={"id": "nope"}).status_code == 404
 
 
 def _drafted(cfg):

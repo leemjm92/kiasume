@@ -477,7 +477,8 @@ section{{margin-top:{gap_y}pt}}
 h2{{color:var(--primary);font-weight:600;font-size:{body_t.get('fontSize', 10) * 1.1:.1f}pt;margin:0 0 {gap_y / 2}pt;
   break-after:avoid}}
 .items{{display:grid;column-gap:12pt;row-gap:{gap_y * 1.4}pt}}
-.item{{break-inside:avoid}}
+.item{{break-inside:auto}}  /* a long entry may continue on the next page instead of leaving a gap */
+.row{{break-inside:avoid;break-after:avoid}} .desc li,.desc p{{break-inside:avoid;orphans:2;widows:2}}
 .row{{display:flex;justify-content:space-between;gap:12pt}}
 .row .right{{text-align:right;white-space:nowrap}}
 .row.title>span:first-child{{font-weight:500}} .row.title .note{{font-weight:400}}
@@ -503,7 +504,7 @@ ins.a{background:#dcfce7;color:#14532d;text-decoration:none;border-radius:2px}
 del.d{background:#fee2e2;color:#7f1d1d;border-radius:2px}
 .blk-add{background:#dcfce7;color:#14532d} .blk-del{background:#fee2e2;color:#7f1d1d;text-decoration:line-through}
 .item.will-hide{opacity:.5;text-decoration:line-through;background:#fee2e2}
-.item.will-show,section.will-show{background:#dcfce7}
+.item.will-show,.item.will-add,section.will-show{background:#dcfce7}
 section.will-hide{opacity:.5;text-decoration:line-through}
 [data-quote]{cursor:pointer;border-radius:2px}
 [data-quote]:hover{outline:1px dashed #94a3b8;outline-offset:1px}
@@ -610,6 +611,7 @@ def _letter_page(body: str, review: bool = False) -> str:
     return (f"<!doctype html><html><head><meta charset=utf-8><style>{faces}"
             "@page{size:A4;margin:22mm} body{font-family:Plex,serif;font-size:10.5pt;line-height:1.5;color:#111}"
             "p{margin:0 0 9pt} ul{margin:0 0 9pt;padding-left:16pt} li{margin-bottom:4pt} b{font-weight:600}"
+            "a{color:inherit;text-decoration:underline;text-decoration-thickness:.5pt}"
             f"{screen}</style></head><body>{body}{REVIEW_SCRIPT if review else ''}</body></html>")
 
 
@@ -628,9 +630,14 @@ def _join_blocks(blocks: list[tuple[str, str]]) -> str:
     return "".join(out)
 
 
+_MD_LINK = re.compile(r"\[([^\]]+)\]\((https?://[^\s)\"]+)\)")
+
+
 def letter_html(md: str) -> str:
-    """A cover letter's markdown as an A4 page in the resume's font, for render_pdf."""
-    bold = lambda t: re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(t))  # noqa: E731
+    """A cover letter's markdown as an A4 page in the resume's font, for render_pdf. [text](url)
+    links stay clickable in the PDF."""
+    bold = lambda t: _MD_LINK.sub(r'<a href="\2">\1</a>',  # noqa: E731
+                                  re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(t, quote=False)))
     return _letter_page(_join_blocks([(k, f"<li>{bold(ls[0])}</li>" if k == "li"
                                        else "<p>" + "<br>".join(bold(ln) for ln in ls) + "</p>")
                                       for k, ls in _letter_blocks(md)]))

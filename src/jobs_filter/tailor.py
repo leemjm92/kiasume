@@ -7,7 +7,7 @@ A change is small and anchored to what it touches:
     {"ref": "experience.1", "action": "replace", "original": "<the line as it is>", "text": "<new>"}
 
 Actions: replace / insert_after / delete a description line, set_field (position, headline...),
-hide / show an item or section, order_sections. Refs are resolved to item ids when the change
+hide / show an item or section, add_item (a new item in a section), order_sections. Refs are resolved to item ids when the change
 arrives, so your own edits and reordering don't break them; a change whose line has since gone
 reports itself as no longer applying.
 
@@ -27,7 +27,7 @@ from typing import Any
 from .resume import (Marks, block_text, build_blocks, item_by_id, item_refs, item_title, parse_blocks, section_title,
                      sections)
 
-ACTIONS = ("replace", "insert_after", "delete", "set_field", "hide", "show", "order_sections")
+ACTIONS = ("replace", "insert_after", "delete", "set_field", "hide", "show", "add_item", "order_sections")
 BASICS_FIELDS = ("name", "headline", "email", "phone", "location")
 
 CHANGE_SCHEMA: dict[str, Any] = {
@@ -41,9 +41,13 @@ CHANGE_SCHEMA: dict[str, Any] = {
                                                    "keywords (comma-separated)...; otherwise empty."},
         "original": {"type": "string", "description": "replace / delete: the existing line, copied exactly. "
                                                       "insert_after: the line to insert after (empty = first). "
-                                                      "Otherwise empty."},
+                                                      "add_item: the ref of the item to place it after "
+                                                      "(empty = first in the section). Otherwise empty."},
         "text": {"type": "string", "description": "The new line or field value. order_sections: section keys, "
-                                                  "comma-separated, in the new order. Otherwise empty."},
+                                                  "comma-separated, in the new order. add_item: the item's "
+                                                  "header line as the resume shows it (\"Name | Position | "
+                                                  "Period\"), then one description line per line "
+                                                  "(\"- \" for a bullet). Otherwise empty."},
         "risk": {"type": "string", "enum": ["safe", "stretch"],
                  "description": "stretch = would need explaining in an interview."},
         "why": {"type": "string", "description": "One sentence, tied to the posting."},
@@ -74,9 +78,57 @@ def resolve(data: dict[str, Any], raw: list[dict[str, Any]]) -> list[dict[str, A
                 target = {"kind": "item", "id": named[key]["items"][int(n) - 1]["id"]}
             elif ref in named:
                 target = {"kind": "section", "id": ref}
+        if ch.get("action") == "insert_after" and target and target["kind"] == "section":
+            ch = {**ch, "action": "add_item"}  # a line "after" a section is a new item in it
+        if ch.get("action") == "add_item":
+            target = _add_target(data, ref, ch.get("original", ""))
         out.append({"id": uuid.uuid4().hex[:8], **{k: ch.get(k, "") for k in CHANGE_SCHEMA["properties"]},
                     "ref": ref, "target": target})
     return out
+
+
+def _add_target(data: dict[str, Any], ref: str, after: str) -> dict[str, str] | None:
+    """add_item: the section, and the item it goes after ("" = first), by id."""
+    named = dict(sections(data))
+    key = ref.rpartition(".")[0] if ref.rpartition(".")[2].isdigit() else ref
+    if key not in named:
+        return None
+    a_key, _, n = after.strip().strip("[]").rpartition(".")
+    items = named[key].get("items", [])
+    prev = items[int(n) - 1]["id"] if a_key == key and n.isdigit() and 1 <= int(n) <= len(items) else ""
+    return {"kind": "section", "id": key, "after": prev}
+
+
+# Header fields of a new item, per section: the order to_text shows them in (the period comes last).
+_ADD_FIELDS = {"experience": ("company", "position", "location"), "education": ("school", "area", "degree")}
+
+
+def new_item_id(change_id: str) -> str:
+    """A new item's id, the same every time the proposal is built, so accepting it keeps it."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"jobs-filter:add_item:{change_id}"))
+
+
+def new_item(sec: dict[str, Any], key: str, ch: dict[str, Any]) -> dict[str, Any] | None:
+    """The item an add_item change adds: shaped like the section's own items."""
+    head, *lines = [ln.strip() for ln in ch.get("text", "").strip().splitlines() if ln.strip()] or [""]
+    parts = [x.strip() for x in head.split("|") if x.strip()]
+    if not parts:
+        return None
+    item: dict[str, Any] = {}
+    if sec.get("items"):  # every field the section's items have, empty, so editors and the export see them
+        for f, v in sec["items"][0].items():
+            item[f] = "" if isinstance(v, str) else [] if isinstance(v, list) else \
+                {k: "" for k in v} if isinstance(v, dict) and all(isinstance(x, str) for x in v.values()) else \
+                copy.deepcopy(v)
+    period = parts.pop() if len(parts) > 1 and re.search(r"\d|present", parts[-1], re.I) else ""
+    for f, v in zip(_ADD_FIELDS.get(key, ("name", "position")), parts):
+        item[f] = v
+    if period:
+        item["date" if "date" in item and "period" not in item else "period"] = period
+    blocks = [("ul" if ln.startswith(("- ", "* ")) else "p", html.escape(ln.lstrip("-* ").strip(), quote=False))
+              for ln in lines]
+    item.update(id=new_item_id(ch["id"]), hidden=False, description=build_blocks(blocks))
+    return item
 
 
 def _lines_owner(data: dict[str, Any], target: dict[str, str]) -> tuple[dict[str, Any] | None, str]:
@@ -122,6 +174,19 @@ def apply(data: dict[str, Any], ch: dict[str, Any]) -> bool:
                 new = kind if kind in ("ul", "ol") else ("pbr" if nxt == "pbr" else "p")
                 blocks.insert(i + 1, (new, esc))
         owner[key] = build_blocks(blocks)
+        return True
+    if action == "add_item":
+        sec = dict(sections(data)).get(t.get("id", "")) if t["kind"] == "section" else None
+        if sec is None or (item := new_item(sec, t["id"], ch)) is None:
+            return False
+        items = sec.setdefault("items", [])
+        if any(it.get("id") == item["id"] for it in items):
+            return True  # already added (accepted, then applied again)
+        after = t.get("after", "")
+        at = next((i + 1 for i, it in enumerate(items) if it.get("id") == after), None) if after else 0
+        if at is None:
+            return False  # the item it was to follow has gone
+        items.insert(at, item)
         return True
     if action in ("hide", "show"):
         hidden = action == "hide"
@@ -267,6 +332,9 @@ def review_marks(working: dict[str, Any], changes: list[dict[str, Any]],
         for it in sec.get("items", []):
             iid, old = it.get("id", ""), old_items.get(it.get("id", ""))
             if old is None:
+                c = next((c["id"] for c in changes if c["action"] == "add_item" and new_item_id(c["id"]) == iid), "")
+                if c:
+                    marks.items[iid] = ("will-add", c)
                 continue
             lines = _lines_html(old.get("description", ""), it.get("description", ""), refs.get(iid, ""),
                                 {"kind": "item", "id": iid}, changes, commented)
@@ -312,6 +380,9 @@ def review_marks(working: dict[str, Any], changes: list[dict[str, Any]],
 def label(ch: dict[str, Any], data: dict[str, Any]) -> str:
     """Where a change lands, for the list next to the viewer ("Experience: Northwind")."""
     t = ch.get("target") or {}
+    if ch.get("action") == "add_item" and t.get("kind") == "section" and t["id"] in dict(sections(data)):
+        head = ch.get("text", "").strip().splitlines()[0] if ch.get("text", "").strip() else ""
+        return f"{section_title(t['id'], dict(sections(data))[t['id']])}: new item, {head.split('|')[0].strip()}"
     if t.get("kind") == "item" and (it := item_by_id(data, t["id"])) is not None:
         sec = next((k for k, s in sections(data) if it in s.get("items", [])), "")
         return f"{section_title(sec, dict(sections(data))[sec])}: {item_title(it) or ch['ref']}"

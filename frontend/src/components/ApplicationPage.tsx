@@ -246,13 +246,13 @@ function ResumeReview({ id, company, hasLetter, r, rev, refresh, revise, busy }:
           <ToggleGroupItem value="a4">A4</ToggleGroupItem>
           <ToggleGroupItem value="free">Free-form</ToggleGroupItem>
         </ToggleGroup>
-        <Button size="sm" variant="outline" asChild title="Your resume for this posting, without pending changes">
-          <a href={pdfHref}><DownloadIcon />PDF</a>
-        </Button>
+        <PdfButton href={pdfHref} label="PDF" title="Your resume for this posting, without pending changes" />
         {hasLetter && (
-          <Button size="sm" variant="outline" asChild title="The cover letter (A4), then this resume as shown, in one PDF">
-            <a href={`/api/application/pdf?id=${enc(id)}&page=${page}`}><DownloadIcon />Letter + resume</a>
-          </Button>
+          <PdfButton href={`/api/application/letter.pdf?id=${enc(id)}`} label="Letter" title="The cover letter alone (A4)" />
+        )}
+        {hasLetter && (
+          <PdfButton href={`/api/application/pdf?id=${enc(id)}&page=${page}`} label="Letter + resume"
+            title="The cover letter (A4), then this resume as shown, in one PDF" />
         )}
       </div>
       <Viewer title="Resume with proposed changes" src={`/api/application/review/html?id=${enc(id)}&page=${page}&rev=${rev}`} pick={pick} setPick={setPick}
@@ -396,10 +396,16 @@ function DocReview({ doc, id, text, r, rev, refresh, revise, busy, before }: {
           {proposed ? `Claude proposed changes to the ${name}; click a paragraph or highlight text to comment.`
             : 'Click a paragraph or highlight text to comment on it.'}
         </span>
-        {proposed && <div className="ml-auto flex gap-1.5">
-          <Button size="sm" onClick={() => void decide('accept')}><CheckIcon />Accept changes</Button>
-          <Button size="sm" variant="outline" onClick={() => void decide('reject')}><XIcon />Reject</Button>
-        </div>}
+        <div className="ml-auto flex gap-1.5">
+          {proposed && <>
+            <Button size="sm" onClick={() => void decide('accept')}><CheckIcon />Accept changes</Button>
+            <Button size="sm" variant="outline" onClick={() => void decide('reject')}><XIcon />Reject</Button>
+          </>}
+          {doc === 'cover-letter' && text.trim() && (
+            <PdfButton href={`/api/application/letter.pdf?id=${enc(id)}`} label="PDF"
+              title={proposed ? 'The current cover letter (A4), without the proposed changes' : 'The cover letter (A4)'} />
+          )}
+        </div>
       </div>
       {text.trim() || proposed
         ? <Viewer title={title} src={`/api/application/doc/html?id=${enc(id)}&doc=${doc}&rev=${rev}`} pick={pick} setPick={setPick}
@@ -525,6 +531,37 @@ function ChangeList({ changes, onDecide, onFocus }: {
   )
 }
 
+// Fetches the PDF and saves it from the page: rendering takes a few seconds, the button says so, and a
+// failure shows as a toast instead of a browser download that silently does nothing.
+function PdfButton({ href, label, title }: { href: string; label: string; title: string }) {
+  const [busy, setBusy] = useState(false)
+  const save = async (e: React.MouseEvent) => {
+    e.preventDefault()
+    if (busy) return
+    setBusy(true)
+    try {
+      const res = await fetch(href, { credentials: 'same-origin' })
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.detail ?? `HTTP ${res.status}`)
+      const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'document.pdf'
+      const url = URL.createObjectURL(await res.blob())
+      const a = Object.assign(document.createElement('a'), { href: url, download: name })
+      document.body.append(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch (err) {
+      toast(`Couldn't make the PDF: ${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Button size="sm" variant="outline" asChild title={title}>
+      <a href={href} onClick={save} aria-busy={busy}><DownloadIcon />{busy ? 'Preparing…' : label}</a>
+    </Button>
+  )
+}
+
 const ACTION_TEXT: Record<string, string> = { hide: 'Hide', show: 'Show', order_sections: 'Reorder sections:' }
 
 function ChangeText({ c }: { c: ResumeChange }) {
@@ -532,7 +569,8 @@ function ChangeText({ c }: { c: ResumeChange }) {
   return (
     <div className="flex flex-col gap-0.5 text-xs leading-relaxed">
       {c.action === 'set_field' && <span className="text-muted-foreground">{c.field}</span>}
-      {c.original && c.action !== 'insert_after' && <span className="rounded bg-red-500/10 px-1 text-red-800 line-through dark:text-red-300">{c.original}</span>}
+      {c.action === 'add_item' && <span className="text-muted-foreground">New item{c.original ? `, after ${c.original}` : ', first in the section'}</span>}
+      {c.original && c.action !== 'insert_after' && c.action !== 'add_item' && <span className="rounded bg-red-500/10 px-1 text-red-800 line-through dark:text-red-300">{c.original}</span>}
       {c.text && <span className="rounded bg-green-500/10 px-1 text-green-800 dark:text-green-300">{c.text}</span>}
     </div>
   )

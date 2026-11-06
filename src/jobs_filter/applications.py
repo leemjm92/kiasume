@@ -180,7 +180,10 @@ go under honest_gaps with a suggestion for addressing each honestly.
 Resume changes: each resume item is tagged like [experience.1]; every line under it is one \
 "original" you can replace, delete or insert after (copy it exactly, without the leading "- "). \
 Use set_field for fields (position, period, keywords, the header's headline), hide / show for \
-items or whole sections, and order_sections to lead with what matters for this role. Propose \
+items or whole sections, add_item for a new item in a section (a role, project or talk the resume \
+lacks; ref is the section key, original the ref of the item it follows or empty for first, text its \
+header line as the resume shows it and then its lines), and order_sections to lead with what \
+matters for this role. Propose \
 the changes that make this resume strongest for this posting - rewording bullets toward the \
 posting's language, surfacing relevant work, trimming what crowds it out. Keep each change \
 small and self-contained, so it can be accepted on its own.
