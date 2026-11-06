@@ -184,3 +184,9 @@ def test_stats_route(env):  # noqa: F811
     stats = client.get("/api/applications/stats").json()
     assert stats["funnel"][0] == {"key": "applied", "count": 1} and stats["by_band"][0]["key"] == "75-100"
     assert json.loads(json.dumps(stats)) == stats
+
+
+def test_open_until_filled_is_no_closing_date():
+    from kiasume.tracker import closing_date
+    assert closing_date({"closes": "9999-12-31"}) is None and closing_date({"closes": "2099-12-30"}) is None
+    assert closing_date({"closes": "2026-11-30"}).isoformat() == "2026-11-30" and closing_date({}) is None

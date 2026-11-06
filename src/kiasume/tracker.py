@@ -52,10 +52,12 @@ def today() -> date:
 
 
 def closing_date(meta: dict[str, Any]) -> date | None:
+    """None when there's no real closing date: Careers@Gov writes 9999-12-31 for "open until filled"."""
     try:
-        return date.fromisoformat(str(meta.get("closes"))[:10]) if meta.get("closes") else None
+        d = date.fromisoformat(str(meta.get("closes"))[:10]) if meta.get("closes") else None
     except ValueError:
         return None
+    return d if d and d.year < 2099 else None
 
 
 # -- timelines ----------------------------------------------------------------------------------
