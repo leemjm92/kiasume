@@ -7,12 +7,15 @@ from __future__ import annotations
 
 import os
 import shutil
+import socket
 import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+UI_PORT = 18780  # `kiasume ui`'s default, which the job uses
 JOBS = {
     "linkedin": {"args": ["linkedin-session"], "log": "linkedin-session.log"},
     "ui": {"args": ["ui"], "log": "ui.log"},
@@ -172,6 +175,15 @@ class Systemd:
 # --- Windows: Task Scheduler ------------------------------------------------------------------
 
 
+def _port_free(port: int) -> bool:
+    with socket.socket() as s:
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
 def task_name(name: str) -> str:
     return f"\\kiasume\\{name}"
 
@@ -231,7 +243,7 @@ class TaskScheduler:
         xml = log.parent / f"task-{name}.xml"
         xml.write_text(render_task(name, str(pythonw), root, log), encoding="utf-16")
         try:
-            _run(["schtasks", "/End", "/TN", task_name(name)])
+            self._stop(name)
             _run(["schtasks", "/Create", "/TN", task_name(name), "/XML", str(xml), "/F"], check=True)
         finally:
             xml.unlink(missing_ok=True)
@@ -239,12 +251,20 @@ class TaskScheduler:
             _run(["schtasks", "/Run", "/TN", task_name(name)], check=True)
 
     def uninstall(self, name: str) -> None:
-        _run(["schtasks", "/End", "/TN", task_name(name)])
+        self._stop(name)
         _run(["schtasks", "/Delete", "/TN", task_name(name), "/F"])
 
     def restart(self, name: str) -> None:
-        _run(["schtasks", "/End", "/TN", task_name(name)])
+        self._stop(name)
         _run(["schtasks", "/Run", "/TN", task_name(name)], check=True)
+
+    def _stop(self, name: str, timeout_s: float = 20) -> None:
+        """End the task and wait until it has: /End returns at once, and a UI started while the old
+        one still holds the port fails to bind (Task Scheduler retries only a minute later)."""
+        _run(["schtasks", "/End", "/TN", task_name(name)])
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline and (self.running(name) or (name == "ui" and not _port_free(UI_PORT))):
+            time.sleep(0.5)
 
 
 def backend() -> Launchd | Systemd | TaskScheduler:

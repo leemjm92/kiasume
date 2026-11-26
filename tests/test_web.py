@@ -2,7 +2,7 @@ import copy
 import datetime
 import json
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 from fastapi.testclient import TestClient
@@ -379,7 +379,8 @@ def test_ui_launchd_job_starts_at_login_and_stays_up():
 
     from kiasume.schedule import render_plist
 
-    d = plistlib.loads(render_plist("ui", "/bin/uv", Path("/repo"), Path("/repo/data/ui.log"), "/bin").encode())
+    P = PurePosixPath  # a macOS file, whatever OS the tests run on
+    d = plistlib.loads(render_plist("ui", "/bin/uv", P("/repo"), P("/repo/data/ui.log"), "/bin").encode())
     assert d["Label"] == "com.kiasume.ui" and d["RunAtLoad"] and d["KeepAlive"]
     assert d["ProgramArguments"][-2:] == ["kiasume", "ui"]  # default bind: 127.0.0.1:18780
     assert d["StandardOutPath"] == "/repo/data/ui.log" and d["EnvironmentVariables"]["PATH"] == "/bin"
@@ -388,11 +389,12 @@ def test_ui_launchd_job_starts_at_login_and_stays_up():
 def test_systemd_units_keep_the_ui_up_and_time_linkedin():
     from kiasume.schedule import render_systemd
 
-    ui = render_systemd("ui", "/home/a/.local/bin/uv", Path("/home/a/my repo"), Path("/home/a/my repo/data/ui.log"),
+    P = PurePosixPath  # Linux files, whatever OS the tests run on
+    ui = render_systemd("ui", "/home/a/.local/bin/uv", P("/home/a/my repo"), P("/home/a/my repo/data/ui.log"),
                         "/usr/bin")["kiasume-ui.service"]
     assert 'ExecStart="/home/a/.local/bin/uv" "run" "--project" "/home/a/my repo" "kiasume" "ui"' in ui
     assert "Restart=always" in ui and "WantedBy=default.target" in ui and 'Environment="PATH=/usr/bin"' in ui
-    li = render_systemd("linkedin", "/bin/uv", Path("/repo"), Path("/repo/data/l.log"), "/bin")
+    li = render_systemd("linkedin", "/bin/uv", P("/repo"), P("/repo/data/l.log"), "/bin")
     assert "Type=oneshot" in li["kiasume-linkedin.service"]
     assert "OnUnitActiveSec=30min" in li["kiasume-linkedin.timer"]
 
