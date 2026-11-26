@@ -218,7 +218,7 @@ def _ranking_setup(cfg: dict[str, Any], store: Store, user: str, backend: Backen
     profile_path = Path(users.for_user(cfg, user)["classifier"]["profile"])
     if not profile_path.exists():
         raise ValueError(f"{user} has no profile yet ({profile_path})")
-    system = build_system_prompt(profile_path.read_text(), store.labelled_examples(user))
+    system = build_system_prompt(profile_path.read_text(encoding="utf-8"), store.labelled_examples(user))
     return backend, system, prompt_hash(system, backend.model)
 
 

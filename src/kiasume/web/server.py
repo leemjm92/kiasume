@@ -314,7 +314,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         if user is None:
             raise HTTPException(404, "no such profile")
         if user["is_admin"]:
-            raise HTTPException(403, "the admin password is reset on the Mac: uv run kiasume user passwd "
+            raise HTTPException(403, "the admin password is reset on the host machine: uv run kiasume user passwd "
                                      f"{user['id']}")
         try:
             users.check_new_password(body.password)
@@ -375,7 +375,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
     def get_settings(m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
         st = s.user_settings(m.id)
         path = profile_path(m)
-        out = {**who(m.row), "profile": path.read_text() if path.exists() else "",
+        out = {**who(m.row), "profile": path.read_text(encoding="utf-8") if path.exists() else "",
                "queries": st.get("queries", []), "title_include": st.get("title_include", []),
                "title_exclude": st.get("title_exclude", []), "companies": st.get("companies", []),
                "has_resume": Path(m.cfg["applications"]["resume"]).exists()}
@@ -397,8 +397,8 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
             path = profile_path(m)
             path.parent.mkdir(parents=True, exist_ok=True)
             if path.exists():
-                path.with_name("profile.bak.md").write_text(path.read_text())
-            path.write_text(body.profile.strip() + "\n")
+                path.with_name("profile.bak.md").write_text(path.read_text(encoding="utf-8"))
+            path.write_text(body.profile.strip() + "\n", encoding="utf-8")
         st = s.user_settings(m.id)
         clean = lambda xs: list(dict.fromkeys(x.strip() for x in xs if x.strip()))  # noqa: E731
         for key in ("queries", "title_include", "title_exclude"):
@@ -418,7 +418,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
     @app.post("/api/me/password")
     def change_password(body: PasswordBody, request: Request, m: Me = Depends(me), s: Store = Depends(store)) -> Response:
         if m.is_admin:
-            raise HTTPException(403, f"change the admin password on the Mac: uv run kiasume user passwd {m.id}")
+            raise HTTPException(403, f"change the admin password on the host machine: uv run kiasume user passwd {m.id}")
         if not users.verify_password(body.current, m.row["pw_hash"]):
             raise HTTPException(400, "current password is wrong")
         try:
@@ -480,7 +480,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         def run(job: jobs.Job) -> Any:
             job.emit({"type": "start", "done": 0, "total": 1})
             result = onboard.suggest(m.cfg, body.answers)
-            out.write_text(json.dumps({"answers": body.answers, **result}, indent=1, ensure_ascii=False))
+            out.write_text(json.dumps({"answers": body.answers, **result}, indent=1, ensure_ascii=False), encoding="utf-8")
             job.emit({"type": "suggested", "done": 1, "total": 1})
             return {"companies": len(result["companies"])}
 
@@ -491,7 +491,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         path = users.user_dir(cfg, m.id) / "suggestions.json"
         if not path.exists():
             raise HTTPException(404, "no suggestions yet")
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
 
     @app.post("/api/onboarding/check-company")
     def check_company(body: CheckCompanyBody, _: Me = Depends(me)) -> dict[str, Any]:
@@ -687,7 +687,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         cooldown = s.active_cooldowns().get(LINKEDIN_HOST)
         session_pid = PidLock(lock_path(cfg), "linkedin session").holder()
         log_file = lock_path(cfg).parent / "linkedin-session.log"
-        tail = log_file.read_text().strip().splitlines()[-4:] if log_file.exists() else []
+        tail = log_file.read_text(encoding="utf-8").strip().splitlines()[-4:] if log_file.exists() else []
         return {
             "counts": counts,
             "pending": len(s.pending(m.id, users.visible_to(cfg, m.row))),
@@ -1064,7 +1064,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         letter = applications.app_dir(m.cfg, id) / "cover-letter.md"
         if row is None or not letter.exists():
             raise HTTPException(404, "this posting has no drafted cover letter")
-        pdf = resume.render_pdf(resume.letter_html(letter.read_text()), "a4")
+        pdf = resume.render_pdf(resume.letter_html(letter.read_text(encoding="utf-8")), "a4")
         name = resume.pdf_name(load_resume(m, id), row["company"], "Cover Letter")
         return Response(pdf, media_type="application/pdf",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
@@ -1079,7 +1079,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         if row is None or not letter.exists():
             raise HTTPException(404, "this posting has no drafted cover letter")
         data = load_resume(m, id)
-        pdf = resume.join_pdfs([resume.render_pdf(resume.letter_html(letter.read_text()), "a4"),
+        pdf = resume.join_pdfs([resume.render_pdf(resume.letter_html(letter.read_text(encoding="utf-8")), "a4"),
                                 resume.render_pdf(resume.render_html(data, page, resume.photo_path(m.cfg)), page)])
         name = resume.pdf_name(data, row["company"], "Cover Letter and Resume")
         return Response(pdf, media_type="application/pdf",
@@ -1100,7 +1100,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
     else:
         @app.get("/", include_in_schema=False)
         def no_build() -> PlainTextResponse:
-            return PlainTextResponse("Frontend not built. Run: (cd frontend && npm install && npm run build)")
+            return PlainTextResponse("Frontend not built. In frontend/ run: npm install, then npm run build")
 
     return app
 
@@ -1135,6 +1135,6 @@ def main(cfg: dict[str, Any], host: str, port: int, token: str | None) -> None:
     if host not in ("127.0.0.1", "localhost", "::1") and not token:
         raise SystemExit("binding beyond localhost needs a token: --token or KIASUME_TOKEN "
                          "(or keep 127.0.0.1 and use `tailscale serve`)")
-    # Under launchd (stdout is data/ui.log) skip per-request lines: the UI polls /api/status.
+    # As a background job (stdout is data/ui.log) skip per-request lines: the UI polls /api/status.
     uvicorn.run(create_app(cfg, token=token), host=host, port=port, log_level="info",
                 access_log=sys.stdout.isatty(), proxy_headers=True, forwarded_allow_ips="127.0.0.1")

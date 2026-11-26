@@ -37,20 +37,26 @@ All HTTP goes through `src/kiasume/http.py`:
   fetches, until nothing new is left; then no LinkedIn until a random time 08:00-11:00 the
   next day. 9-18s between requests plus a 30-120s pause on ~1 in 5; no retries; the first
   429 / 403 / 999 / login-wall redirect stops it and starts a 24h cooldown.
-  `kiasume schedule install --only linkedin` adds a launchd job that checks every 30 min
+  `kiasume schedule install --only linkedin` adds a background job that checks every 30 min
   and starts a session only when one is due.
 - postings already in the DB are never re-fetched; detail fetches are capped per run
   (`max_details_per_run`) and the rest are picked up on the next run
 
 ## First clone
 
-Built for macOS (launchd for the always-on UI, your installed Google Chrome for PDFs). You need:
+Runs on macOS, Linux and Windows. You need:
 
-- [uv](https://docs.astral.sh/uv/) (`curl -LsSf https://astral.sh/uv/install.sh | sh`); it installs Python 3.12+ itself
-- Node.js 20+ and npm, to build the web UI (`brew install node`)
+- [uv](https://docs.astral.sh/uv/); it installs Python 3.12+ itself. macOS / Linux:
+  `curl -LsSf https://astral.sh/uv/install.sh | sh`; Windows (PowerShell):
+  `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
+- Node.js 20+ and npm, to build the web UI (`brew install node`, your distro's package or
+  nodesource, `winget install OpenJS.NodeJS.LTS`)
 - [Claude Code](https://claude.com/claude-code), logged in (`claude` once, then `/login`). Ranking, drafting and
-  resume import all run `claude -p` on your Claude subscription; no API key needed
-- Google Chrome, for resume and cover-letter PDFs
+  resume import all run `claude -p` on your Claude subscription; no API key needed. On Windows use the
+  native installer (`claude.exe`), not the npm package
+- Google Chrome, for resume and cover-letter PDFs, in its standard place (macOS `/Applications`, Linux
+  `/opt/google/chrome`: the `google-chrome-stable` package or `uv run playwright install chrome`,
+  Windows the normal installer)
 - Optional: [Tailscale](https://tailscale.com), to use the UI from your phone
 
 The easiest way through the steps below: open the repo in Claude Code (`cd kiasume && claude`) and say
@@ -59,10 +65,10 @@ The easiest way through the steps below: open the repo in Claude Code (`cd kiasu
 ```sh
 git clone https://github.com/leemjm92/kiasume.git && cd kiasume
 uv sync
-(cd frontend && npm install && npm run build)
+(cd frontend && npm install && npm run build)   # PowerShell: cd frontend; npm install; npm run build; cd ..
 
-# 1. Who you are on this Mac (gitignored). Pick a short lowercase id, e.g. "alex"; it can't easily change later.
-cp config.local.example.toml config.local.toml       # then set [users] admin
+# 1. Who you are on this machine (gitignored). Pick a short lowercase id, e.g. "alex"; it can't easily change later.
+cp config.local.example.toml config.local.toml       # then set [users] admin (PowerShell: copy)
 
 # 2. Create your profile and set its password (this also creates data/jobs.db).
 uv run kiasume user passwd
@@ -90,10 +96,10 @@ The first start makes you the admin under the id in `config.local.toml`. With no
 get onboarding, and your search terms live in your settings. The search terms and title filters in
 `config.toml` belong to the original author's setup and don't apply to you. The shared list of
 company boards in `config.toml` is fetched for everyone, plus the boards you pick. To change anything
-else (models, rate limits) on your Mac only, override that table in `config.local.toml`; lists there
+else (models, rate limits) on your machine only, override that table in `config.local.toml`; lists there
 replace the ones in `config.toml`, so `git pull` never conflicts with your choices.
 
-**What stays on your Mac.** Everything personal is gitignored: `profile.md`, `config.local.toml`, and
+**What stays on your machine.** Everything personal is gitignored: `profile.md`, `config.local.toml`, and
 `data/` (the job database, your resume, applications, Claude sessions, logs, the login secret). Keep it
 that way if you share your fork: don't `git add -f` anything under `data/`.
 
@@ -163,11 +169,18 @@ LinkedIn session status, Fetch / Rank buttons with live progress, and applicatio
 uv run kiasume schedule install --only ui   # always on: http://127.0.0.1:18780
 ```
 
-`schedule install --only ui` adds the launchd agent `com.kiasume.ui`: it starts at login,
-is restarted whenever it exits, and logs to `data/ui.log`. After pulling backend changes, restart
-it with `launchctl kickstart -k gui/$(id -u)/com.kiasume.ui` (a frontend rebuild needs no
-restart). `schedule status` shows both jobs; `schedule uninstall --only ui` removes it. To run it
-by hand instead (stop the agent first, it holds the port): `uv run kiasume ui`.
+`schedule install --only ui` adds a background job that starts at login, is restarted when it
+exits, and logs to `data/ui.log`: a launchd agent `com.kiasume.ui` on macOS, a systemd user service
+`kiasume-ui.service` on Linux, a Task Scheduler task `\kiasume\ui` on Windows (run windowless with
+the project's `pythonw.exe`, so `uv sync` first). After pulling backend changes, restart it with
+`uv run kiasume schedule restart --only ui` (a frontend rebuild needs no restart). `schedule status`
+shows both jobs; `schedule uninstall --only ui` removes it. To run it by hand instead (stop the job
+first, it holds the port): `uv run kiasume ui`.
+
+On Linux, systemd user services run only while you are logged in; to keep them up after logout and
+from boot, run `loginctl enable-linger $USER` once. On Windows, Task Scheduler restarts the UI only
+when it exits with an error; if it has stopped, `schedule restart --only ui` or logging in again
+starts it.
 
 - Desktop keys: `k` down, `j` up; `q` applied (opens the [Applied dialog](#after-you-applied)),
   `w` interested, `e` considering, `r` not interested, `t` irrelevant (best to worst); `n` note,
@@ -197,15 +210,15 @@ by hand instead (stop the agent first, it holds the port): `uv run kiasume ui`.
 - Frontend dev: `cd frontend && npm run dev` proxies `/api` to a running `kiasume ui`.
 
 **On your phone.** The server only listens on 127.0.0.1. With [Tailscale](https://tailscale.com)
-on the Mac and the phone:
+on this machine and the phone (shown for macOS; elsewhere the command is just `tailscale`):
 
 ```sh
 /Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg --https=8780 http://127.0.0.1:18780
 # -> https://<mac-name>.<tailnet>.ts.net:8780/   tailnet-only (off: ... serve --https=8780 off)
 ```
 
-`--bg` makes it persistent: Tailscale restores it after reboots, and together with the launchd
-agent above the UI is reachable whenever the Mac is on. Check with `... Tailscale serve status`.
+`--bg` makes it persistent: Tailscale restores it after reboots, and together with the background
+job above the UI is reachable whenever the machine is on. Check with `... Tailscale serve status`.
 
 Alternatively bind to the LAN with a token: `uv run kiasume ui --host 0.0.0.0 --token <secret>`,
 then open `http://<mac-ip>:18780/?token=<secret>` once on the phone (it is remembered for 90 days).
@@ -214,11 +227,11 @@ then open `http://<mac-ip>:18780/?token=<secret>` once on the phone (it is remem
 
 Several people can use one install. Postings are fetched once for everyone; each person has their
 own ranking (against their own profile), marks, notes, resume, applications and Claude sessions,
-under `data/users/<id>/`. Everyone's ranking and drafting runs on this Mac's Claude subscription.
+under `data/users/<id>/`. Everyone's ranking and drafting runs on this machine's Claude subscription.
 
 - The **admin** (`[users] admin`, set in `config.local.toml`) is the first user. On a fresh install
   they onboard like everyone else and keep their search setup in Settings. An admin carried over from
-  the single-user setup keeps their search terms and title filters in `config.toml`. The admin's password is set on the Mac only:
+  the single-user setup keeps their search terms and title filters in `config.toml`. The admin's password is set on the host machine only:
   `uv run kiasume user passwd` (also for resets).
 - **New profiles** join with a one-time setup link (Settings → Profiles → New setup link, or
   `uv run kiasume user invite`; valid 7 days). Onboarding: set a password, upload a resume PDF

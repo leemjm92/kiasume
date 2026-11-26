@@ -15,7 +15,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "workday"
 
 
 def fixture(name: str):
-    return json.loads((FIXTURES / f"{name}.json").read_text())
+    return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
 
 
 def test_parse_search_page():

@@ -131,10 +131,10 @@ def test_linkedin_rounds_take_turns(tmp_path):
 def test_first_start_makes_the_single_user_the_admin(tmp_path):
     cfg = copy.deepcopy(load_config())
     cfg["run"]["db_path"] = str(tmp_path / "jobs.db")
-    (tmp_path / "resume.json").write_text(json.dumps({"basics": {"name": "Alex L"}, "sections": {}}))
+    (tmp_path / "resume.json").write_text(json.dumps({"basics": {"name": "Alex L"}, "sections": {}}), encoding="utf-8")
     (tmp_path / "applications" / "mcf_1").mkdir(parents=True)
     profile = tmp_path / "profile.md"
-    profile.write_text("me")
+    profile.write_text("me", encoding="utf-8")
     cfg["applications"] = {"resume": str(tmp_path / "resume.json"), "photo": str(tmp_path / "none.png")}
     cfg["classifier"]["profile"] = str(profile)
     store = Store(tmp_path / "jobs.db")
@@ -144,7 +144,7 @@ def test_first_start_makes_the_single_user_the_admin(tmp_path):
     summary = users.ensure_admin(cfg, store)
     assert "1 marks, 1 rankings" in summary
     d = tmp_path / "users" / "admin"
-    assert (d / "resume.json").exists() and (d / "applications" / "mcf_1").is_dir() and (d / "profile.md").read_text() == "me"
+    assert (d / "resume.json").exists() and (d / "applications" / "mcf_1").is_dir() and (d / "profile.md").read_text(encoding="utf-8") == "me"
     assert profile.exists()  # copied, not moved
     assert store.user("admin")["name"] == "Alex L" and store.get("mcf:1", "admin")["user_label"] == "applied"
     assert users.ensure_admin(cfg, store) is None  # once

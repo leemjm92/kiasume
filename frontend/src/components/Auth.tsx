@@ -39,7 +39,7 @@ export function Home() {
           ))}
         </div>
       ) : <EmptyHint icon={KeyRoundIcon} title="No profile has a password yet"
-            description="On the Mac: uv run kiasume user passwd" />}
+            description="On the host machine: uv run kiasume user passwd" />}
     </Shell>
   )
 }
@@ -72,7 +72,7 @@ function Login({ p, back }: { p: Profile; back: () => void }) {
       {error && <p className="text-sm text-fail">{error}</p>}
       <Button type="submit" disabled={busy || !password}>{forgot ? 'Set password and continue' : 'Continue'}</Button>
       {p.is_admin
-        ? <p className="text-xs text-muted-foreground">Forgot it? On the Mac: <code>uv run kiasume user passwd {p.id}</code></p>
+        ? <p className="text-xs text-muted-foreground">Forgot it? On the host machine: <code>uv run kiasume user passwd {p.id}</code></p>
         : <button type="button" className="self-start text-xs text-muted-foreground underline" onClick={() => { setForgot(f => !f); setError('') }}>
             {forgot ? 'I remember it' : 'Forgot password?'}</button>}
     </form>

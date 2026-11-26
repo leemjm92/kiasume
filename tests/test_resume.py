@@ -144,7 +144,7 @@ def test_resume_api_master_and_tailored_copy(env):  # noqa: F811
     data = client.get("/api/resume").json()
     data["basics"]["headline"] = "Edited"
     assert client.post("/api/resume/save", json={"resume": data}).status_code == 200
-    assert json.loads(path.read_text())["basics"]["headline"] == "Edited"
+    assert json.loads(path.read_text(encoding="utf-8"))["basics"]["headline"] == "Edited"
     assert len(list((path.parent / "resume-history").glob("resume.*.json"))) == 1
     assert client.post("/api/resume/save", json={"resume": {"nope": 1}}).status_code == 400
 
@@ -180,7 +180,7 @@ def test_letter_and_resume_in_one_pdf(env, monkeypatch):  # noqa: F811
     monkeypatch.setattr("kiasume.web.server.resume.render_pdf", fake)
     assert client.get("/api/application/pdf", params={"id": "mcf:0"}).status_code == 404  # no letter yet
     _drafted(cfg)
-    (applications.app_dir(cfg, "mcf:0") / "cover-letter.md").write_text("Dear Acme,\n\nHello.\n")
+    (applications.app_dir(cfg, "mcf:0") / "cover-letter.md").write_text("Dear Acme,\n\nHello.\n", encoding="utf-8")
     r = client.get("/api/application/pdf", params={"id": "mcf:0", "page": "free"})
     assert 'filename="Alex Cover Letter and Resume - Acme.pdf"' in r.headers["content-disposition"]
     with pymupdf.open(stream=r.content, filetype="pdf") as doc:
@@ -215,7 +215,7 @@ def test_draft_starts_a_session_and_proposes_changes(env):  # noqa: F811
     _, calls, _ = _drafted(cfg)
     assert calls[0]["session_id"] and calls[0]["cwd"] == applications.sessions_dir(cfg) and not calls[0].get("resume")
     out = applications.app_dir(cfg, "mcf:0")
-    assert json.loads((out / "session.json").read_text())["session_id"] == calls[0]["session_id"]
+    assert json.loads((out / "session.json").read_text(encoding="utf-8"))["session_id"] == calls[0]["session_id"]
     assert (out / "resume.json").exists()  # the posting's working copy
 
     r = client.get("/api/application/review", params={"id": "mcf:0"}).json()
@@ -261,7 +261,7 @@ def test_comments_go_back_to_the_same_session(env):  # noqa: F811
     client.post("/api/application/comment", json={"id": "mcf:0", "text": "drop me"})
     second = client.get("/api/application/review", params={"id": "mcf:0"}).json()["comments"][2]["id"]
     letter = applications.app_dir(cfg, "mcf:0") / "cover-letter.md"
-    letter.write_text("Dear team,\nI am writing, edited by hand.\n")
+    letter.write_text("Dear team,\nI am writing, edited by hand.\n", encoding="utf-8")
     client.post("/api/application/comment/delete", json={"id": "mcf:0", "comment_id": second})
 
     out = applications.revise_application(cfg, store, "mcf:0", "Keep it to one page", call=fake)
@@ -315,7 +315,7 @@ def test_discard_resume_only_keeps_the_letter_and_starts_a_new_session(env):  # 
     backup = Path(cfg["user"]["dir"]) / r["backup"]
     assert backup.parent == applications.discarded_dir(cfg) and (backup / "resume.json").exists()
     assert not any((out / n).exists() for n in ("resume.json", "resume-history", "changes.json", "session.json"))
-    assert (out / "cover-letter.md").read_text() == "my letter" and applications.load_extra(cfg, "mcf:0") == "context"
+    assert (out / "cover-letter.md").read_text(encoding="utf-8") == "my letter" and applications.load_extra(cfg, "mcf:0") == "context"
 
     rv = client.get("/api/application/review", params={"id": "mcf:0"}).json()
     assert (rv["tailored"], rv["session"], rv["changes"], rv["turns"]) == (False, False, [], [])
@@ -384,7 +384,7 @@ def test_real_pdf_with_chrome():
 def test_style_notes_suggested_on_revise_are_filed_by_scope(env):  # noqa: F811
     cfg, client = env
     style = Path(cfg["user"]["dir"]) / applications.STYLE
-    style.write_text("# How I want my applications written\n\n## Wording\n- Short sentences.\n")
+    style.write_text("# How I want my applications written\n\n## Wording\n- Short sentences.\n", encoding="utf-8")
     store, calls, fake = _drafted(cfg)
     suggested = [{"scope": "cover_letter", "note": "Never open with 'I am writing to'."},
                  {"scope": "both", "note": "Call it the Personal AI Tutor."},
@@ -406,7 +406,7 @@ def test_style_notes_suggested_on_revise_are_filed_by_scope(env):  # noqa: F811
     post(notes[1], "accept")
     post(notes[2], "dismiss")
     assert client.get("/api/application/review", params={"id": "mcf:0"}).json()["style_notes"] == []
-    assert style.read_text() == ("# How I want my applications written\n\n## Wording\n- Short sentences.\n\n"
+    assert style.read_text(encoding="utf-8") == ("# How I want my applications written\n\n## Wording\n- Short sentences.\n\n"
                                  "## Cover letter only\n- Never open with “I am writing to”.\n\n"
                                  "## Resume and cover letter\n- Call it the Personal AI Tutor.\n")
     assert post(notes[2], "accept").status_code == 404
@@ -415,14 +415,14 @@ def test_style_notes_suggested_on_revise_are_filed_by_scope(env):  # noqa: F811
     applications.revise_application(cfg, store, "mcf:0", "Shorter", call=fake)
     assert "these replace the earlier ones" in calls[-1]["user"] and "Personal AI Tutor" in calls[-1]["user"]
     applications.add_style_note(cfg, "cover_letter", "Sign as Alex Tan.")  # into its existing section
-    assert "## Cover letter only\n- Never open with “I am writing to”.\n- Sign as Alex Tan.\n\n## Resume and" in style.read_text()
+    assert "## Cover letter only\n- Never open with “I am writing to”.\n- Sign as Alex Tan.\n\n## Resume and" in style.read_text(encoding="utf-8")
 
 
 def test_a_revised_letter_waits_as_a_proposal(env):  # noqa: F811
     cfg, client = env
     store, calls, fake = _drafted(cfg)
     out = applications.app_dir(cfg, "mcf:0")
-    letter = (out / "cover-letter.md").read_text()
+    letter = (out / "cover-letter.md").read_text(encoding="utf-8")
     new = letter.replace("I build agents.", "I build agent platforms people use.")
 
     def revising(*a, **kw):
@@ -434,7 +434,7 @@ def test_a_revised_letter_waits_as_a_proposal(env):  # noqa: F811
     assert '<span class="commented">build agents.</span>' in html_ and 'data-ref="cover-letter"' in html_
     applications.revise_application(cfg, store, "mcf:0", call=revising)
     assert calls[-1]["tools"] == ("WebSearch",)
-    assert (out / "cover-letter.md").read_text() == letter  # unchanged until accepted
+    assert (out / "cover-letter.md").read_text(encoding="utf-8") == letter  # unchanged until accepted
     assert client.get("/api/application/review", params={"id": "mcf:0"}).json()["proposed"]["cover-letter"] is True
     html_ = client.get("/api/application/doc/html", params={"id": "mcf:0", "doc": "cover-letter"}).text
     assert '<del class="d">agents.</del><ins class="a">agent platforms people use.</ins>' in html_
@@ -442,7 +442,7 @@ def test_a_revised_letter_waits_as_a_proposal(env):  # noqa: F811
     applications.revise_application(cfg, store, "mcf:0", "Shorter", call=fake)  # no new letter: still waiting
     assert "<proposed_cover_letter>\n" + new.strip() in calls[-1]["user"]
     assert client.post("/api/application/doc", json={"id": "mcf:0", "doc": "cover-letter", "action": "accept"}).status_code == 200
-    assert (out / "cover-letter.md").read_text() == new and not (out / "cover-letter.proposed.md").exists()
+    assert (out / "cover-letter.md").read_text(encoding="utf-8") == new and not (out / "cover-letter.proposed.md").exists()
     assert list(out.glob("cover-letter.*.bak.md"))  # the old one is kept
     assert client.post("/api/application/doc", json={"id": "mcf:0", "doc": "cover-letter", "action": "reject"}).status_code == 404
 
@@ -460,7 +460,7 @@ def test_draft_may_search_the_web_and_lists_what_it_found(env):  # noqa: F811
                 "cover_letter": "Acme\n8 Jurong Town Hall Road\nSingapore 609434\n\n" + DRAFT["cover_letter"]}
     out = applications.draft_application(cfg, store, "mcf:0", call=fake)
     assert calls[0]["tools"] == ("WebSearch",) and applications.load_web_facts(cfg, "mcf:0") == facts
-    notes = (out / "notes.md").read_text()
+    notes = (out / "notes.md").read_text(encoding="utf-8")
     assert "## From web searches" in notes and "https://acme.sg/contact" in notes
     assert "609434" not in notes.split("## From web searches")[0]  # backed by the search: not flagged
     assert client.get("/api/application/review", params={"id": "mcf:0"}).json()["web_facts"] == facts
@@ -496,7 +496,7 @@ def test_questions_get_answers_reviewed_like_the_letter(env):  # noqa: F811
     sent = calls[-1]["user"]
     assert "<questions>\n1. Why Acme? (max 100 words)\n2. Your notice period?\n</questions>" in sent
     assert "Keep to any word or character limit" in sent
-    assert (out / "answers.md").read_text() == first + "\n"  # the first answers: nothing to compare against
+    assert (out / "answers.md").read_text(encoding="utf-8") == first + "\n"  # the first answers: nothing to compare against
     assert client.get("/api/application", params={"id": "mcf:0"}).json()["answers.md"] == first + "\n"
 
     client.post("/api/application/comment", json={"id": "mcf:0", "ref": "answers", "quote": "One month.",
@@ -512,4 +512,4 @@ def test_questions_get_answers_reviewed_like_the_letter(env):  # noqa: F811
     html_ = client.get("/api/application/doc/html", params={"id": "mcf:0", "doc": "answers"}).text
     assert '<del class="d">One</del><ins class="a">Two</ins> <del class="d">month.</del><ins class="a">months.</ins>' in html_
     client.post("/api/application/doc", json={"id": "mcf:0", "doc": "answers", "action": "reject"})
-    assert (out / "answers.md").read_text() == first + "\n" and list(out.glob("answers.*.rejected.md"))
+    assert (out / "answers.md").read_text(encoding="utf-8") == first + "\n" and list(out.glob("answers.*.rejected.md"))

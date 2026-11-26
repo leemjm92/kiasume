@@ -269,14 +269,14 @@ def tailored_path(cfg: dict[str, Any], job_id: str) -> Path:
 
 
 def _read(path: Path, default: Any) -> Any:
-    return json.loads(path.read_text()) if path.exists() else default
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
 
 
 def _write(path: Path, data: Any, backup: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if backup and path.exists():
-        path.rename(path.with_name(f"{path.stem}.{datetime.now():%Y%m%d-%H%M%S}.bak{path.suffix}"))
-    path.write_text(json.dumps(data, indent=1, ensure_ascii=False))
+        path.replace(path.with_name(f"{path.stem}.{datetime.now():%Y%m%d-%H%M%S}.bak{path.suffix}"))
+    path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
 
 
 def load_changes(cfg: dict[str, Any], job_id: str) -> list[dict[str, Any]]:
@@ -307,7 +307,7 @@ def working_copy(cfg: dict[str, Any], job_id: str) -> dict[str, Any]:
 
 def list_files(cfg: dict[str, Any], job_id: str) -> dict[str, str]:
     out = app_dir(cfg, job_id)
-    return {name: (out / name).read_text() for name in FILES if (out / name).exists()}
+    return {name: (out / name).read_text(encoding="utf-8") for name in FILES if (out / name).exists()}
 
 
 def save_file(cfg: dict[str, Any], job_id: str, name: str, text: str) -> None:
@@ -315,18 +315,18 @@ def save_file(cfg: dict[str, Any], job_id: str, name: str, text: str) -> None:
         raise ValueError(f"unknown file {name!r}")
     out = app_dir(cfg, job_id)
     out.mkdir(parents=True, exist_ok=True)
-    (out / name).write_text(text)
+    (out / name).write_text(text, encoding="utf-8")
 
 
 def load_extra(cfg: dict[str, Any], job_id: str) -> str:
     path = app_dir(cfg, job_id) / EXTRA
-    return path.read_text().strip() if path.exists() else ""
+    return path.read_text(encoding="utf-8").strip() if path.exists() else ""
 
 
 def save_extra(cfg: dict[str, Any], job_id: str, text: str) -> None:
     out = app_dir(cfg, job_id)
     out.mkdir(parents=True, exist_ok=True)
-    (out / EXTRA).write_text(text.strip() + "\n" if text.strip() else "")
+    (out / EXTRA).write_text(text.strip() + "\n" if text.strip() else "", encoding="utf-8")
 
 
 # -- prompt helpers -----------------------------------------------------------------------------------
@@ -354,7 +354,7 @@ def unsupported_numbers(texts: list[str], sources: list[str]) -> list[str]:
 
 def load_style(cfg: dict[str, Any]) -> str:
     path = _user(cfg)[1] / STYLE
-    return path.read_text().strip() if path.exists() else ""
+    return path.read_text(encoding="utf-8").strip() if path.exists() else ""
 
 
 def load_web_facts(cfg: dict[str, Any], job_id: str) -> list[dict[str, Any]]:
@@ -371,7 +371,7 @@ def _add_web_facts(cfg: dict[str, Any], job_id: str, facts: list[dict[str, Any]]
 def load_doc(cfg: dict[str, Any], job_id: str, doc: str) -> tuple[str, str | None]:
     """A document (DOCS), and the version a revision proposed (None if none is waiting)."""
     out = app_dir(cfg, job_id)
-    read = lambda name: (out / name).read_text() if (out / name).exists() else None  # noqa: E731
+    read = lambda name: (out / name).read_text(encoding="utf-8") if (out / name).exists() else None  # noqa: E731
     return read(f"{doc}.md") or "", read(f"{doc}.proposed.md")
 
 
@@ -384,16 +384,16 @@ def decide_doc(cfg: dict[str, Any], job_id: str, doc: str, action: str) -> None:
     stamp = f"{datetime.now():%Y%m%d-%H%M%S}"
     if action == "accept":
         if (out / f"{doc}.md").exists():
-            (out / f"{doc}.md").rename(out / f"{doc}.{stamp}.bak.md")
-        proposed.rename(out / f"{doc}.md")
+            (out / f"{doc}.md").replace(out / f"{doc}.{stamp}.bak.md")
+        proposed.replace(out / f"{doc}.md")
     else:
-        proposed.rename(out / f"{doc}.{stamp}.rejected.md")
+        proposed.replace(out / f"{doc}.{stamp}.rejected.md")
 
 
 def _propose(cfg: dict[str, Any], job_id: str, doc: str, text: str) -> None:
     """A revision's version: proposed over the current one, or the first one as it is."""
     out = app_dir(cfg, job_id)
-    (out / (f"{doc}.proposed.md" if (out / f"{doc}.md").exists() else f"{doc}.md")).write_text(text.strip() + "\n")
+    (out / (f"{doc}.proposed.md" if (out / f"{doc}.md").exists() else f"{doc}.md")).write_text(text.strip() + "\n", encoding="utf-8")
 
 
 def load_questions(cfg: dict[str, Any], job_id: str) -> list[str]:
@@ -416,7 +416,7 @@ def add_style_note(cfg: dict[str, Any], scope: str, note: str) -> None:
     """Append a note to writing-style.md as a bullet at the end of its scope's section, which is
     started at the end of the file if it is not there yet."""
     path, heading, line = _user(cfg)[1] / STYLE, STYLE_HEADINGS[scope], f"- {note.strip()}"
-    lines = path.read_text().rstrip("\n").split("\n") if path.exists() else ["# How I want my applications written"]
+    lines = path.read_text(encoding="utf-8").rstrip("\n").split("\n") if path.exists() else ["# How I want my applications written"]
     if heading not in lines:
         lines += ["", heading, line]
     else:
@@ -424,11 +424,11 @@ def add_style_note(cfg: dict[str, Any], scope: str, note: str) -> None:
         while end > 0 and not lines[end - 1].strip():  # after the section's last line, not its trailing blanks
             end -= 1
         lines.insert(end, line)
-    path.write_text("\n".join(lines) + "\n")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def system_prompt(cfg: dict[str, Any], working: dict[str, Any], extra: str) -> str:
-    profile = resolve(cfg.get("classifier", {}).get("profile", "profile.md")).read_text()
+    profile = resolve(cfg.get("classifier", {}).get("profile", "profile.md")).read_text(encoding="utf-8")
     style = load_style(cfg)
     return SYSTEM_TEMPLATE.format(resume=resume_mod.to_text(working), profile=profile.strip(),
                                   style=STYLE_TEMPLATE.format(text=style) if style else "",
@@ -436,7 +436,7 @@ def system_prompt(cfg: dict[str, Any], working: dict[str, Any], extra: str) -> s
 
 
 def _sources(cfg: dict[str, Any], job_id: str, row: sqlite3.Row, *resumes: dict[str, Any]) -> list[str]:
-    profile = resolve(cfg.get("classifier", {}).get("profile", "profile.md")).read_text()
+    profile = resolve(cfg.get("classifier", {}).get("profile", "profile.md")).read_text(encoding="utf-8")
     return [*(resume_mod.to_text(r) for r in resumes), profile, load_style(cfg), load_extra(cfg, job_id),
             row["description"] or "", row["title"] or "", row["company"] or "",
             *(f["fact"] for f in load_web_facts(cfg, job_id))]
@@ -521,10 +521,10 @@ def draft_application(cfg: dict[str, Any], store: Store, job_id: str, force: boo
     for name, text in files.items():
         path = out / name
         if path.exists():  # keep your edits from a previous draft
-            path.rename(out / f"{path.stem}.{datetime.now():%Y%m%d-%H%M%S}.bak{path.suffix}")
-        path.write_text(text)
+            path.replace(out / f"{path.stem}.{datetime.now():%Y%m%d-%H%M%S}.bak{path.suffix}")
+        path.write_text(text, encoding="utf-8")
     if (out / "cover-letter.proposed.md").exists():  # a new draft's letter replaces any waiting proposal
-        (out / "cover-letter.proposed.md").rename(out / f"cover-letter.{datetime.now():%Y%m%d-%H%M%S}.rejected.md")
+        (out / "cover-letter.proposed.md").replace(out / f"cover-letter.{datetime.now():%Y%m%d-%H%M%S}.rejected.md")
     if not tailored_path(cfg, job_id).exists():
         resume_mod.save(tailored_path(cfg, job_id), working)
     _write(out / CHANGES, changes, backup=True)
@@ -532,7 +532,7 @@ def draft_application(cfg: dict[str, Any], store: Store, job_id: str, force: boo
                            "started": _now(), "turns": [{"role": "draft", "at": _now(), "changes": len(changes)}]},
            backup=True)
     (out / "draft.json").write_text(json.dumps({"job_id": job_id, "model": model, "draft": draft},
-                                               indent=1, ensure_ascii=False))
+                                               indent=1, ensure_ascii=False), encoding="utf-8")
     return out
 
 
@@ -716,7 +716,7 @@ def snapshot_sent(cfg: dict[str, Any], job_id: str, resume_choice: str, cover_ch
         letter = app_dir(cfg, job_id) / "cover-letter.md"
         if not letter.exists():
             raise FileNotFoundError("this posting has no drafted cover letter")
-        md = letter.read_text()
+        md = letter.read_text(encoding="utf-8")
         files["cover-letter.pdf"] = render(resume_mod.letter_html(md), "a4")
         files["cover-letter.md"] = md.encode()
     elif cover_choice == "upload":

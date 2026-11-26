@@ -68,11 +68,11 @@ def _env(tmp_path, monkeypatch, auto_draft=False):
     cfg = copy.deepcopy(load_config())
     cfg["run"]["db_path"] = str(tmp_path / "jobs.db")
     resume = tmp_path / "resume.json"
-    resume.write_text(json.dumps(RESUME))
+    resume.write_text(json.dumps(RESUME), encoding="utf-8")
     cfg["applications"] = {"resume": str(resume), "photo": str(tmp_path / "none.png"), "model": "test-model",
                            "effort": "high", "auto_draft": auto_draft}  # off: marking interested would call Claude
     profile = tmp_path / "profile.md"
-    profile.write_text("Wants agent platforms.")
+    profile.write_text("Wants agent platforms.", encoding="utf-8")
     cfg["classifier"]["profile"] = str(profile)
     # Never see processes outside the test (the real CLI may be running a classify).
     monkeypatch.setattr("kiasume.web.server.other_processes", lambda pattern: [])
@@ -210,7 +210,7 @@ def test_marking_interested_drafts_once_in_the_background(auto_env, monkeypatch)
         calls.append(job_id)
         out = applications.app_dir(cfg, job_id)
         out.mkdir(parents=True, exist_ok=True)
-        (out / "cover-letter.md").write_text("Dear Acme hiring team,")
+        (out / "cover-letter.md").write_text("Dear Acme hiring team,", encoding="utf-8")
         return out
 
     monkeypatch.setattr(applications, "draft_application", fake_draft)
@@ -261,11 +261,11 @@ def test_draft_writes_files_and_flags_unsupported_numbers(env):
     system, user, model = calls[0]
     assert "<resume>" in system and "[experience.1] Northwind" in system and model == "test-model"
     assert user.startswith("<posting>") and "</posting>" in user
-    notes = (out / "notes.md").read_text()
+    notes = (out / "notes.md").read_text(encoding="utf-8")
     # 73% and 2,000 are nowhere in the resume/profile/posting; 40 is.
     assert "`73%`" in notes and "`2,000`" in notes and "`40`" not in notes
-    assert "**(stretch)**" in (out / "resume-edits.md").read_text()
-    assert json.loads((out / "draft.json").read_text())["model"] == "test-model"
+    assert "**(stretch)**" in (out / "resume-edits.md").read_text(encoding="utf-8")
+    assert json.loads((out / "draft.json").read_text(encoding="utf-8"))["model"] == "test-model"
 
     files = client.get("/api/application", params={"id": "mcf:0"}).json()
     assert set(files) == {"cover-letter.md", "resume-edits.md", "notes.md"}
@@ -363,26 +363,66 @@ def test_draft_prompt_includes_additional_info_as_a_source(env):
     applications.save_extra(cfg, "mcf:0", "Built an eval harness for 40 agents {not a format field}.")
     out = applications.draft_application(cfg, store, "mcf:0", call=fake_call)
     assert "<additional_information>" in calls[1] and "40 agents {not a format field}" in calls[1]
-    notes = (out / "notes.md").read_text()
+    notes = (out / "notes.md").read_text(encoding="utf-8")
     assert "`40`" not in notes and "`73%`" in notes  # 40 is backed by the user's text, 73% by nothing
 
     # The user's writing style notes go into every draft's prompt and back its numbers too.
     assert "<writing_style>" not in calls[1]
-    (Path(cfg["user"]["dir"]) / applications.STYLE).write_text("Sign as Alex Tan. Cut costs by 73%.")
+    (Path(cfg["user"]["dir"]) / applications.STYLE).write_text("Sign as Alex Tan. Cut costs by 73%.", encoding="utf-8")
     out = applications.draft_application(cfg, store, "mcf:0", call=fake_call)
     assert "<writing_style>" in calls[2] and "Sign as Alex Tan" in calls[2]
-    assert "`73%`" not in (out / "notes.md").read_text()
+    assert "`73%`" not in (out / "notes.md").read_text(encoding="utf-8")
 
 
 def test_ui_launchd_job_starts_at_login_and_stays_up():
     import plistlib
 
-    from kiasume.cli import render_plist
+    from kiasume.schedule import render_plist
 
     d = plistlib.loads(render_plist("ui", "/bin/uv", Path("/repo"), Path("/repo/data/ui.log"), "/bin").encode())
     assert d["Label"] == "com.kiasume.ui" and d["RunAtLoad"] and d["KeepAlive"]
     assert d["ProgramArguments"][-2:] == ["kiasume", "ui"]  # default bind: 127.0.0.1:18780
     assert d["StandardOutPath"] == "/repo/data/ui.log" and d["EnvironmentVariables"]["PATH"] == "/bin"
+
+
+def test_systemd_units_keep_the_ui_up_and_time_linkedin():
+    from kiasume.schedule import render_systemd
+
+    ui = render_systemd("ui", "/home/a/.local/bin/uv", Path("/home/a/my repo"), Path("/home/a/my repo/data/ui.log"),
+                        "/usr/bin")["kiasume-ui.service"]
+    assert 'ExecStart="/home/a/.local/bin/uv" "run" "--project" "/home/a/my repo" "kiasume" "ui"' in ui
+    assert "Restart=always" in ui and "WantedBy=default.target" in ui and 'Environment="PATH=/usr/bin"' in ui
+    li = render_systemd("linkedin", "/bin/uv", Path("/repo"), Path("/repo/data/l.log"), "/bin")
+    assert "Type=oneshot" in li["kiasume-linkedin.service"]
+    assert "OnUnitActiveSec=30min" in li["kiasume-linkedin.timer"]
+
+
+def test_windows_tasks_run_windowless_and_log_to_a_file():
+    import xml.etree.ElementTree as ET
+
+    from kiasume.schedule import render_task
+
+    ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+    ui = ET.fromstring(render_task("ui", r"C:\r\.venv\Scripts\pythonw.exe", Path(r"C:\r"),
+                                   Path(r"C:\my data\ui.log")).split("\n", 1)[1])
+    assert ui.find(".//t:LogonTrigger", ns) is not None and ui.find(".//t:RestartOnFailure", ns) is not None
+    assert ui.find(".//t:Command", ns).text.endswith("pythonw.exe")
+    assert ui.find(".//t:Arguments", ns).text == '-m kiasume --log "C:\\my data\\ui.log" ui'
+    li = ET.fromstring(render_task("linkedin", "pythonw.exe", Path("C:/r"), Path("C:/r/l.log")).split("\n", 1)[1])
+    assert li.find(".//t:Repetition/t:Interval", ns).text == "PT30M"
+
+
+def test_log_flag_sends_output_to_a_file(tmp_path, monkeypatch, capsys):
+    import sys
+
+    from kiasume import cli
+
+    monkeypatch.setattr(sys, "stdout", sys.stdout)
+    monkeypatch.setattr(sys, "stderr", sys.stderr)
+    log = tmp_path / "logs" / "x.log"
+    cli.main(["--log", str(log), "schedule", "status", "--only", "ui"])
+    sys.stdout.flush()
+    assert "ui" in log.read_text(encoding="utf-8")
 
 
 def test_considering_is_a_label_and_a_view(env):

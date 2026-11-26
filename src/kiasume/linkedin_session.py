@@ -229,14 +229,16 @@ class SessionLock:
         self.path = path
 
     def __enter__(self) -> SessionLock:
+        from .locks import alive
+
         try:
-            pid = int(self.path.read_text())
-            os.kill(pid, 0)
+            pid = int(self.path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):
+            pid = None
+        if pid is not None and alive(pid):
             raise RuntimeError(f"a linkedin session is already running (pid {pid})")
-        except (FileNotFoundError, ValueError, ProcessLookupError):
-            pass
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(str(os.getpid()))
+        self.path.write_text(str(os.getpid()), encoding="utf-8")
         return self
 
     def __exit__(self, *exc: object) -> None:

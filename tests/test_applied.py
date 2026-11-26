@@ -33,9 +33,9 @@ def test_applied_without_a_draft_snapshots_the_master(env, printed):  # noqa: F8
 
     folder = applications.app_dir(cfg, "mcf:0") / "sent" / r["sent"]
     assert sorted(p.name for p in folder.iterdir()) == ["resume.json", "resume.pdf", "sent.json"]
-    assert json.loads((folder / "resume.json").read_text())["basics"]["name"] == "Alex"
+    assert json.loads((folder / "resume.json").read_text(encoding="utf-8"))["basics"]["name"] == "Alex"
     assert len(printed) == 1 and "Senior Technologist" in printed[0]
-    assert json.loads((folder / "sent.json").read_text())["resume"] == "master"
+    assert json.loads((folder / "sent.json").read_text(encoding="utf-8"))["resume"] == "master"
 
     d = client.get("/api/posting", params={"id": "mcf:0"}).json()
     assert d["user_label"] == "applied" and [s["stamp"] for s in d["sent"]] == [r["sent"]]
@@ -59,7 +59,7 @@ def test_applied_with_a_draft_sends_the_tailored_copy_and_letter(env, printed): 
     store = Store(Path(cfg["run"]["db_path"]))
     store.set_label("mcf:0", "interested", "agents", "admin")
     applications.draft_application(cfg, store, "mcf:0", call=lambda *a, **kw: DRAFT)
-    copy_ = json.loads(applications.tailored_path(cfg, "mcf:0").read_text())
+    copy_ = json.loads(applications.tailored_path(cfg, "mcf:0").read_text(encoding="utf-8"))
     copy_["basics"]["headline"] = "Agent platforms"
     resume.save(applications.tailored_path(cfg, "mcf:0"), copy_)
 
@@ -70,7 +70,7 @@ def test_applied_with_a_draft_sends_the_tailored_copy_and_letter(env, printed): 
     assert {p.name for p in folder.iterdir()} == {"resume.pdf", "resume.json", "cover-letter.pdf", "cover-letter.md",
                                                   "sent.json"}
     assert "Agent platforms" in printed[0] and "I build agents." in printed[1]
-    assert (folder / "cover-letter.md").read_text().startswith("Dear Acme hiring team,")
+    assert (folder / "cover-letter.md").read_text(encoding="utf-8").startswith("Dear Acme hiring team,")
     assert r["application"]["applied_on"] == date.today().isoformat()
     d = client.get("/api/posting", params={"id": "mcf:0"}).json()
     assert (d["user_label"], d["user_note"]) == ("applied", "agents")  # the mark's note is kept

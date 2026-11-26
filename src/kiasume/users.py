@@ -252,7 +252,7 @@ def ensure_admin(cfg: dict[str, Any], store: Store) -> str | None:
         moved.append("profile.md (copied)")
     name = uid.title()
     if (d / "resume.json").exists():
-        name = json.loads((d / "resume.json").read_text()).get("basics", {}).get("name") or name
+        name = json.loads((d / "resume.json").read_text(encoding="utf-8")).get("basics", {}).get("name") or name
     if not (d / "resume.json").exists():  # a fresh install: onboarding in the UI
         store.add_user(uid, name, is_admin=True, settings={"onboarded": False, "own_search": True})
         return f"created admin {uid!r}; log in to the UI to set up your profile"

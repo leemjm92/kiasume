@@ -171,15 +171,14 @@ def run_claude_cli(system: str, user: str, schema: dict[str, Any], model: str, e
     By default nothing is kept. With `session_id` the conversation is saved under that id
     (`resume=True` continues it); Claude keys sessions by working directory, so pass the same
     empty `cwd` each time."""
-    if not shutil.which("claude"):
+    if not (exe := shutil.which("claude")):
         raise ClassifyError("`claude` CLI not found on PATH")
     cmd = [
-        "claude", "-p",
+        exe, "-p",
         "--output-format", "json",
         "--json-schema", json.dumps(schema),
         "--model", model,
         "--effort", effort,
-        "--system-prompt", system,
         "--tools", ",".join(tools),
         "--strict-mcp-config",
         "--setting-sources", "",
@@ -190,9 +189,14 @@ def run_claude_cli(system: str, user: str, schema: dict[str, Any], model: str, e
         cmd += ["--resume" if resume else "--session-id", session_id]
     else:
         cmd.append("--no-session-persistence")
-    with tempfile.TemporaryDirectory() as tmp:
-        proc = subprocess.run(cmd, input=user, capture_output=True, text=True, timeout=timeout_s,
-                              cwd=cwd if session_id and cwd else tmp)
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as prompt_dir:
+        # From a file: a long profile would overflow Windows' 32K command line.
+        prompt = Path(prompt_dir) / "system.md"
+        prompt.write_text(system, encoding="utf-8")
+        cmd += ["--system-prompt-file", str(prompt)]
+        proc = subprocess.run(cmd, input=user, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=timeout_s, cwd=cwd if session_id and cwd else tmp,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     out = proc.stdout
     start = out.find("{")  # skip any terminal escape codes before the JSON
     if proc.returncode != 0 or start == -1:

@@ -18,7 +18,9 @@ from __future__ import annotations
 import base64
 import html
 import json
+import os
 import re
+import sys
 from datetime import datetime
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
@@ -50,7 +52,7 @@ def photo_path(cfg: dict[str, Any]) -> Path:
 
 
 def load(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def save(path: Path, data: dict[str, Any], keep: int = 20) -> None:
@@ -60,11 +62,11 @@ def save(path: Path, data: dict[str, Any], keep: int = 20) -> None:
     if path.exists():
         hist = path.parent / f"{path.stem}-history"
         hist.mkdir(exist_ok=True)
-        path.rename(hist / f"{path.stem}.{datetime.now():%Y%m%d-%H%M%S-%f}.json")
+        path.replace(hist / f"{path.stem}.{datetime.now():%Y%m%d-%H%M%S-%f}.json")
         for old in sorted(hist.glob(f"{path.stem}.*.json"))[:-keep]:
             old.unlink()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 # -- rich text -------------------------------------------------------------------------------------
@@ -545,7 +547,18 @@ document.addEventListener('click', e => {
 </script>"""
 
 
-CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+def _chrome() -> Path:
+    """Where Playwright's `channel="chrome"` looks for Google Chrome on this OS."""
+    if sys.platform == "darwin":
+        return Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    if sys.platform == "win32":
+        tails = [os.environ.get(v) for v in ("LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)")]
+        found = [Path(t) / "Google/Chrome/Application/chrome.exe" for t in tails if t]
+        return next((p for p in found if p.exists()), found[0] if found else Path("chrome.exe"))
+    return Path("/opt/google/chrome/chrome")
+
+
+CHROME = _chrome()
 
 
 def render_pdf(html_text: str, page: str = "a4") -> bytes:

@@ -9,7 +9,7 @@ from .http import HostPolicy, PoliteClient
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = ROOT / "config.toml"
-LOCAL_CONFIG = ROOT / "config.local.toml"  # gitignored: who the admin is, this Mac's URL
+LOCAL_CONFIG = ROOT / "config.local.toml"  # gitignored: who the admin is, this machine's URL
 
 
 def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
