@@ -562,11 +562,12 @@ CHROME = _chrome()
 
 
 def render_pdf(html_text: str, page: str = "a4") -> bytes:
-    """Print with the installed Google Chrome (via Playwright, no browser download)."""
+    """Print with the installed Google Chrome (via Playwright, no browser download); without it,
+    Playwright's own Chromium (`playwright install chromium`, e.g. Linux on ARM has no Chrome)."""
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(channel="chrome", headless=True)
+        browser = p.chromium.launch(channel="chrome" if CHROME.exists() else None, headless=True)
         try:
             tab = browser.new_page(viewport={"width": 794, "height": 1123})  # A4 at 96 dpi
             tab.set_content(html_text, wait_until="load")

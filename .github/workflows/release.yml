@@ -1,0 +1,32 @@
+# Push a tag like v0.2.0 to publish a release with the prebuilt web UI, which the installers
+# download so users don't need Node.js.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the web UI
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund && npm run build
+      - name: Zip it, files at the top level (the installers unpack it into frontend/dist)
+        run: cd frontend/dist && zip -qr ../../kiasume-frontend.zip .
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" kiasume-frontend.zip --title "$GITHUB_REF_NAME" --generate-notes \
+            || gh release upload "$GITHUB_REF_NAME" kiasume-frontend.zip --clobber

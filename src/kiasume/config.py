@@ -22,12 +22,15 @@ def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
 
 def load_config(path: Path | None = None) -> dict[str, Any]:
     """config.toml, or `path`; the default one gets config.local.toml merged over it."""
-    with open(path or DEFAULT_CONFIG, "rb") as f:
-        cfg = tomllib.load(f)
+    cfg = _read_toml(path or DEFAULT_CONFIG)
     if path is None and LOCAL_CONFIG.exists():
-        with open(LOCAL_CONFIG, "rb") as f:
-            cfg = _merge(cfg, tomllib.load(f))
+        cfg = _merge(cfg, _read_toml(LOCAL_CONFIG))
     return cfg
+
+
+def _read_toml(path: Path) -> dict[str, Any]:
+    # utf-8-sig: Windows editors may start the file with a byte-order mark, which TOML rejects.
+    return tomllib.loads(path.read_text(encoding="utf-8-sig"))
 
 
 def _policy(base: HostPolicy, raw: dict[str, Any]) -> HostPolicy:

@@ -44,28 +44,48 @@ All HTTP goes through `src/kiasume/http.py`:
 
 ## First clone
 
-Runs on macOS, Linux and Windows. You need:
+Runs on macOS, Linux and Windows. The installer does everything below: it installs what's missing
+(git, [uv](https://docs.astral.sh/uv/), [Claude Code](https://claude.com/claude-code), Google Chrome),
+asking before each and going through sudo or Windows' permission prompt where admin rights are
+needed; clones the latest release into `~/kiasume`; downloads that release's prebuilt web UI (no
+Node.js needed); asks for your profile id and a password; logs you in to Claude; checks the sources
+and starts the UI.
+
+```sh
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/leemjm92/kiasume/main/install.sh | bash
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/leemjm92/kiasume/main/install.ps1 | iex
+```
+
+From a clone, `./install.sh` or `.\install.ps1` sets up that clone. Run the installer again to update:
+it offers the newest release when the clone has no local changes. `--help` lists the options
+(`--dir`, `--profile`, `--yes`, `--no-start`; on Windows `-Dir`, `-ProfileId`, `-Yes`, `-NoStart`).
+
+To do it by hand instead, you need:
 
 - [uv](https://docs.astral.sh/uv/); it installs Python 3.12+ itself. macOS / Linux:
   `curl -LsSf https://astral.sh/uv/install.sh | sh`; Windows (PowerShell):
   `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
-- Node.js 20+ and npm, to build the web UI (`brew install node`, your distro's package or
-  nodesource, `winget install OpenJS.NodeJS.LTS`)
-- [Claude Code](https://claude.com/claude-code), logged in (`claude` once, then `/login`). Ranking, drafting and
+- the web UI: unzip `kiasume-frontend.zip` from the [release](https://github.com/leemjm92/kiasume/releases)
+  you checked out into `frontend/dist`, or build it with Node.js 20+ (below)
+- [Claude Code](https://claude.com/claude-code), logged in (`claude auth login`). Ranking, drafting and
   resume import all run `claude -p` on your Claude subscription; no API key needed. On Windows use the
   native installer (`claude.exe`), not the npm package
 - Google Chrome, for resume and cover-letter PDFs, in its standard place (macOS `/Applications`, Linux
-  `/opt/google/chrome`: the `google-chrome-stable` package or `uv run playwright install chrome`,
-  Windows the normal installer)
+  `/opt/google/chrome`, Windows the normal installer). Without it (Linux on ARM has no Chrome) PDFs
+  use Playwright's Chromium: `uv run playwright install chromium`
 - Optional: [Tailscale](https://tailscale.com), to use the UI from your phone
 
-The easiest way through the steps below: open the repo in Claude Code (`cd kiasume && claude`) and say
-**"set me up"**. `CLAUDE.md` tells it the steps. By hand:
+Or open the repo in Claude Code (`cd kiasume && claude`) and say **"set me up"**. By hand:
 
 ```sh
 git clone https://github.com/leemjm92/kiasume.git && cd kiasume
 uv sync
-(cd frontend && npm install && npm run build)   # PowerShell: cd frontend; npm install; npm run build; cd ..
+(cd frontend && npm install && npm run build)   # or the release zip; PowerShell: cd frontend; npm install; npm run build; cd ..
 
 # 1. Who you are on this machine (gitignored). Pick a short lowercase id, e.g. "alex"; it can't easily change later.
 cp config.local.example.toml config.local.toml       # then set [users] admin (PowerShell: copy)
