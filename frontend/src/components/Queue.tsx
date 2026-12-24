@@ -1,6 +1,6 @@
 // The triage list. Click (or j/k) selects; on touch screens a row can be swiped:
 // right = interested, left = not interested.
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { daysUntil, FIT_TONE, LABEL_TEXT, SOURCE_SHORT, type Label, type Posting } from '@/lib/types'
 
@@ -46,6 +46,9 @@ function Row({ p, active, onSelect, onMark }: {
   p: Posting; active: boolean; onSelect: (id: string) => void; onMark: (id: string, label: Label) => void
 }) {
   const [dx, setDx] = useState(0)
+  const li = useRef<HTMLLIElement>(null)
+  // Only on becoming the selected row: progress and status updates re-render the list while you scroll it.
+  useEffect(() => { if (active) li.current?.scrollIntoView({ block: 'nearest' }) }, [active])
   const start = useRef<{ x: number; y: number; swiping: boolean } | null>(null)
 
   function down(e: React.PointerEvent) {
@@ -68,7 +71,7 @@ function Row({ p, active, onSelect, onMark }: {
 
   const hint = dx > 30 ? 'Interested' : dx < -30 ? 'Not interested' : null
   return (
-    <li className="relative overflow-hidden" ref={el => { if (active && el) el.scrollIntoView({ block: 'nearest' }) }}>
+    <li className="relative overflow-hidden" ref={li}>
       {hint && (
         <div className={cn('absolute inset-0 flex items-center px-5 text-sm font-medium',
           dx > 0 ? 'justify-start bg-sure/15 text-sure' : 'justify-end bg-muted text-muted-foreground')}>{hint}</div>

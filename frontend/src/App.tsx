@@ -89,10 +89,11 @@ export default function App({ me }: { me: Me }) {
     if (!isDesktop) return
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement
-      if (t.closest('input, textarea, [role="combobox"], [role="listbox"], [role="dialog"]') || e.metaKey || e.ctrlKey
+      if (t.closest('input, textarea, [role="combobox"], [role="listbox"], [role="dialog"], [role="menu"]') || e.metaKey || e.ctrlKey
           || e.altKey || applyFor) return
       if (e.key === 'k') move(1)
       else if (e.key === 'j') move(-1)
+      else if (e.repeat) return  // holding a key down moves through the list, but marks only one
       else if (e.key === 'n') { e.preventDefault(); document.getElementById(NOTE_ID)?.focus() }
       else if (e.key === 'o' && active) window.open(items.find(p => p.id === active)?.url, '_blank', 'noreferrer')
       else {
@@ -155,7 +156,8 @@ export default function App({ me }: { me: Me }) {
 
         {isDesktop && (
           <Pane className="min-h-[60vh]" bodyClassName="p-5">
-            {active ? <Detail key={active} id={active} onMarked={afterMark} sticky={false} />
+            {/* Working in it (say, typing a note) selects it, so a better match arriving on top doesn't replace it. */}
+            {active ? <div onFocus={() => setSelected(active)}><Detail key={active} id={active} onMarked={afterMark} sticky={false} /></div>
               : <EmptyHint icon={InboxIcon} title="Pick a posting" />}
           </Pane>
         )}
