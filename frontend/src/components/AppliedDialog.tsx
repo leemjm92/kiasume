@@ -2,8 +2,9 @@
 // drafted cover letter, an uploaded PDF or none. Works with or without a draft. The server records the
 // applied event, marks the posting applied and keeps a PDF snapshot of what went out (sent/<time>/).
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileUpIcon } from 'lucide-react'
+import { FileUpIcon, TriangleAlertIcon } from 'lucide-react'
 import { useState } from 'react'
+import { EmptyHint } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -36,7 +37,8 @@ export function AppliedDialog({ id, open, onOpenChange, onDone }: {
 function AppliedForm({ id, onClose, onDone }: { id: string; onClose: () => void; onDone?: () => void }) {
   const q = useQuery({ queryKey: ['posting', id], queryFn: () => api<PostingDetail>(`/api/posting?id=${encodeURIComponent(id)}`) })
   const d = q.data
-  if (!d) return <><DialogHeader><DialogTitle>Applied</DialogTitle></DialogHeader><Skeleton className="h-64" /></>
+  if (!d) return <><DialogHeader><DialogTitle>Applied</DialogTitle></DialogHeader>
+    {q.error ? <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load this posting" description={String(q.error)} /> : <Skeleton className="h-64" />}</>
   return <Form key={d.id} d={d} onClose={onClose} onDone={onDone} />
 }
 

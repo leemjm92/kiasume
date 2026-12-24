@@ -133,7 +133,7 @@ export default function App({ me }: { me: Me }) {
         <Pane title={<span className="tabular">{items.length} postings</span>} bodyClassName="p-0"
           className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)]" >
           <div className="lg:max-h-[calc(100vh-6rem)] lg:overflow-auto">
-            {list.error ? <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load postings" description={String(list.error)} />
+            {list.error && !list.data ? <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load postings" description={String(list.error)} />
               : !list.data ? <div className="flex flex-col gap-2 p-4">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-12" />)}</div>
                 : items.length ? <Queue items={items} selected={active} onMark={(id, l) => { setSelected(id); quickMark(id, l) }}
                     onSelect={id => { setSelected(id); setSheetOpen(true) }} />

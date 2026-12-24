@@ -49,7 +49,7 @@ function Pipeline() {
   const q = useQuery({ queryKey: ['applications'], queryFn: () => api<Application[]>('/api/applications') })
   const isDesktop = useIsDesktop()
   const [open, setOpen] = useState<string | null>(null)
-  if (q.error) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load your applications" description={String(q.error)} />
+  if (q.error && !q.data) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load your applications" description={String(q.error)} />
   if (!q.data) return <div className="flex flex-col gap-2">{[0, 1, 2].map(i => <Skeleton key={i} className="h-16" />)}</div>
   if (!q.data.length) {
     return <EmptyHint icon={SendHorizontalIcon} title="No applications yet" className="py-12"

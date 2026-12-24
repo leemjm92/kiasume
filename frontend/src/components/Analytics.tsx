@@ -25,7 +25,7 @@ export function Analytics() {
   const q = useQuery({ queryKey: ['stats'], queryFn: () => api<Stats>('/api/applications/stats') })
   const [view, setView] = useState(() => localStorage.getItem(VIEW_KEY) === 'flow' ? 'flow' : 'overview')
   useEffect(() => { localStorage.setItem(VIEW_KEY, view) }, [view])
-  if (q.error) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load the numbers" description={String(q.error)} />
+  if (q.error && !q.data) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load the numbers" description={String(q.error)} />
   if (!q.data) return <Skeleton className="h-96" />
   const s = q.data
   if (!s.total) return <EmptyHint icon={BarChart3Icon} title="Nothing to count yet" className="py-12"

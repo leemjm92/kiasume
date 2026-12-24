@@ -17,7 +17,7 @@ export function Root() {
   const me = useMe()
   const setup = path.match(/^\/setup\/([\w-]+)$/)
   if (setup) return <Setup token={setup[1]} />
-  if (me.error) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t reach the server" description={String(me.error)} />
+  if (me.error && me.data === undefined) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t reach the server" description={String(me.error)} />
   if (me.data === undefined) return null
   if (me.data === null) return <Home />
   if (!me.data.onboarded) return <Onboarding me={me.data} />

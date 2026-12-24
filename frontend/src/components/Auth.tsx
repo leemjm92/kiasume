@@ -1,7 +1,7 @@
 // Home page (pick a profile, enter its password; "forgot password" for non-admin profiles) and
 // the setup page a one-time link from the admin opens (/setup/<token>).
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeftIcon, KeyRoundIcon, UserRoundIcon } from 'lucide-react'
+import { ArrowLeftIcon, KeyRoundIcon, TriangleAlertIcon, UserRoundIcon } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { EmptyHint } from '@/components/kit'
 import { Button } from '@/components/ui/button'
@@ -20,9 +20,15 @@ function Shell({ children }: { children: React.ReactNode }) {
   )
 }
 
+function LoadError({ error, retry }: { error: Error; retry: () => void }) {
+  return <Shell><EmptyHint icon={TriangleAlertIcon} title="Couldn’t load this page" description={errorMessage(error)}
+    action={<Button variant="outline" onClick={retry}>Try again</Button>} /></Shell>
+}
+
 export function Home() {
   const profiles = useQuery({ queryKey: ['profiles'], queryFn: () => api<Profile[]>('/api/auth/profiles') })
   const [picked, setPicked] = useState<Profile | null>(null)
+  if (profiles.error && !profiles.data) return <LoadError error={profiles.error} retry={() => void profiles.refetch()} />
   if (!profiles.data) return <Shell><Skeleton className="h-32" /></Shell>
   const ready = profiles.data.filter(p => p.has_password)
   if (picked) return <Shell><Login p={picked} back={() => setPicked(null)} /></Shell>
@@ -99,6 +105,7 @@ export function Setup({ token }: { token: string }) {
     } catch (err) { setError(errorMessage(err)) } finally { setBusy(false) }
   }
 
+  if (invite.error && !invite.data) return <LoadError error={invite.error} retry={() => void invite.refetch()} />
   if (!invite.data) return <Shell><Skeleton className="h-32" /></Shell>
   if (!invite.data.valid) return <Shell><EmptyHint icon={KeyRoundIcon} title="This setup link was used or has expired" description="Ask for a new one." /></Shell>
   return (
