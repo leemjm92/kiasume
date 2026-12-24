@@ -85,7 +85,7 @@ function Row({ p, active, onSelect, onMark }: {
           {p.score}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium leading-snug">{p.title}</span>
+          <span className="block text-sm font-medium leading-snug wrap-anywhere">{p.title}</span>
           <span className="block truncate text-xs text-muted-foreground">
             {p.company ?? '?'} · {SOURCE_SHORT[p.source] ?? p.source}{p.salary ? ` · ${p.salary}` : ''}
           </span>

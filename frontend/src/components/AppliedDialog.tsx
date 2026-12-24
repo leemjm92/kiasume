@@ -79,7 +79,7 @@ function Form({ d, onClose, onDone }: { d: PostingDetail; onClose: () => void; o
     <>
       <DialogHeader>
         <DialogTitle>{applied ? 'Update application' : 'Applied'}</DialogTitle>
-        <DialogDescription className="line-clamp-2">{d.title}{d.company ? ` · ${d.company}` : ''}</DialogDescription>
+        <DialogDescription className="line-clamp-2 wrap-anywhere">{d.title}{d.company ? ` · ${d.company}` : ''}</DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-4">
         <Field label="Applied on" htmlFor="applied-on">

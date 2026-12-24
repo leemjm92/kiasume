@@ -26,7 +26,7 @@ export function Detail({ id, onMarked, sticky }: { id: string; onMarked: (next: 
   const facts = [d.company, d.location, d.salary, d.posted_at && `posted ${d.posted_at.slice(0, 10)}`].filter(Boolean)
 
   return (
-    <div className="@container flex flex-col gap-5">
+    <div className="@container flex flex-col gap-5 wrap-anywhere">
       <header className="flex flex-col gap-2">
         <span className="text-xs text-muted-foreground">{SOURCE_SHORT[d.source] ?? d.source}</span>
         <h2 className="text-lg font-medium leading-snug">{d.title}</h2>
