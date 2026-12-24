@@ -45,6 +45,7 @@ from . import resume as resume_mod
 from . import tailor
 from .classify import ClassifyError, run_claude_cli
 from .config import resolve
+from .resume import LOCK
 from .store import Store
 
 ELIGIBLE_LABELS = ("applied", "interested")
@@ -269,14 +270,16 @@ def tailored_path(cfg: dict[str, Any], job_id: str) -> Path:
 
 
 def _read(path: Path, default: Any) -> Any:
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
+    with LOCK:
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
 
 
 def _write(path: Path, data: Any, backup: bool = False) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if backup and path.exists():
-        path.replace(path.with_name(f"{path.stem}.{datetime.now():%Y%m%d-%H%M%S}.bak{path.suffix}"))
-    path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    with LOCK:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if backup and path.exists():
+            path.replace(path.with_name(f"{path.stem}.{datetime.now():%Y%m%d-%H%M%S}.bak{path.suffix}"))
+        path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
 
 
 def load_changes(cfg: dict[str, Any], job_id: str) -> list[dict[str, Any]]:
@@ -302,7 +305,8 @@ def load_session(cfg: dict[str, Any], job_id: str) -> dict[str, Any] | None:
 def working_copy(cfg: dict[str, Any], job_id: str) -> dict[str, Any]:
     """This posting's resume; the master until the posting has its own copy."""
     path = tailored_path(cfg, job_id)
-    return resume_mod.load(path if path.exists() else resume_mod.master_path(cfg))
+    with LOCK:
+        return resume_mod.load(path if path.exists() else resume_mod.master_path(cfg))
 
 
 def list_files(cfg: dict[str, Any], job_id: str) -> dict[str, str]:
@@ -644,7 +648,8 @@ def revise_application(cfg: dict[str, Any], store: Store, job_id: str, instructi
     if not tailored_path(cfg, job_id).exists():
         resume_mod.save(tailored_path(cfg, job_id), working)
     _write(out / CHANGES, new, backup=True)
-    save_comments(cfg, job_id, [])
+    with LOCK:  # comments you added while Claude worked stay for the next revision
+        save_comments(cfg, job_id, [c for c in load_comments(cfg, job_id) if c not in comments])
     letter, answers = result["cover_letter"].strip(), result.get("answers", "").strip()
     for doc, text in ((LETTER_REF, letter), (ANSWERS_REF, answers)):
         if text:  # proposed: shown as changes over the current version until you accept or reject it
@@ -654,7 +659,8 @@ def revise_application(cfg: dict[str, Any], store: Store, job_id: str, instructi
     notes = [{"id": uuid.uuid4().hex[:8], "scope": n["scope"], "note": n["note"].strip()}
              for n in result.get("style_notes", []) if n["note"].strip() and n["note"].strip() not in known]
     if notes:
-        save_style_notes(cfg, job_id, [*load_style_notes(cfg, job_id), *notes])
+        with LOCK:
+            save_style_notes(cfg, job_id, [*load_style_notes(cfg, job_id), *notes])
     session["turns"] = [*session.get("turns", []),
                         {"role": "you", "at": _now(), "comments": comments, "instruction": instruction.strip()},
                         {"role": "claude", "at": _now(), "reply": result["reply"], "changes": len(new),

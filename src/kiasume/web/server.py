@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import datetime
+import functools
 import json
 import os
 import re
@@ -23,7 +24,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -226,6 +227,15 @@ class Me:
         return bool(self.row["is_admin"])
 
 
+def one_at_a_time(route: Callable[..., Any]) -> Callable[..., Any]:
+    """For routes that read files or settings, change them and write them back (see resume.LOCK)."""
+    @functools.wraps(route)
+    def locked(*args: Any, **kwargs: Any) -> Any:
+        with resume.LOCK:
+            return route(*args, **kwargs)
+    return locked
+
+
 def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> FastAPI:
     cfg = cfg or load_config()
     db_path = resolve(cfg["run"].get("db_path", "data/jobs.db"))
@@ -236,6 +246,10 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
             print(f"kiasume: {summary}", flush=True)
     finally:
         boot.close()
+
+    @app.exception_handler(resume.NoChrome)
+    def no_chrome(_: Request, e: resume.NoChrome) -> JSONResponse:
+        return JSONResponse({"detail": str(e)}, 503)
 
     if token:
         @app.middleware("http")
@@ -388,6 +402,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         return out
 
     @app.post("/api/me/settings")
+    @one_at_a_time
     def save_settings(body: SettingsBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
         if body.name is not None:  # the display name; the id (and folder) stays
             if not (name := " ".join(body.name.split())):
@@ -397,7 +412,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
             path = profile_path(m)
             path.parent.mkdir(parents=True, exist_ok=True)
             if path.exists():
-                path.with_name("profile.bak.md").write_text(path.read_text(encoding="utf-8"))
+                path.with_name("profile.bak.md").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
             path.write_text(body.profile.strip() + "\n", encoding="utf-8")
         st = s.user_settings(m.id)
         clean = lambda xs: list(dict.fromkeys(x.strip() for x in xs if x.strip()))  # noqa: E731
@@ -898,6 +913,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         return Response(resume.doc_review_html(current, proposed, quotes, doc), media_type="text/html")
 
     @app.post("/api/application/doc")
+    @one_at_a_time
     def doc_decide(body: DocBody, m: Me = Depends(me)) -> dict[str, Any]:
         try:
             applications.decide_doc(m.cfg, body.id, body.doc, body.action)
@@ -913,6 +929,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         return {"questions": applications.load_questions(m.cfg, body.id)}
 
     @app.post("/api/application/change")
+    @one_at_a_time
     def change(body: ChangeBody, m: Me = Depends(me)) -> dict[str, Any]:
         working, changes, _ = review_state(m, body.id)
         targets = [c for c in changes if body.change_id in (None, c["id"])]
@@ -933,6 +950,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         return {"done": len(done), "skipped": len(skipped)}
 
     @app.post("/api/application/comment")
+    @one_at_a_time
     def comment(body: CommentBody, m: Me = Depends(me)) -> dict[str, Any]:
         if not body.text.strip():
             raise HTTPException(400, "empty comment")
@@ -942,6 +960,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         return new
 
     @app.post("/api/application/style-note")
+    @one_at_a_time
     def style_note(body: StyleNoteBody, m: Me = Depends(me)) -> dict[str, Any]:
         """Accept a suggested writing-style note (into writing-style.md, for every application) or dismiss it."""
         notes = applications.load_style_notes(m.cfg, body.id)
@@ -957,6 +976,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         return {"done": body.action}
 
     @app.post("/api/application/comment/delete")
+    @one_at_a_time
     def delete_comment(body: CommentDeleteBody, m: Me = Depends(me)) -> dict[str, Any]:
         comments = applications.load_comments(m.cfg, body.id)
         applications.save_comments(m.cfg, body.id, [c for c in comments if c["id"] != body.comment_id])
@@ -985,6 +1005,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         return {"saved": True}
 
     @app.post("/api/application/discard")
+    @one_at_a_time
     def discard(body: DiscardBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
         # Drafts and revisions only run as jobs in this server, so a running one is the thing to refuse.
         for kind in ("draft", "revise"):
@@ -1021,6 +1042,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         return load_resume(m, id)
 
     @app.post("/api/resume/save")
+    @one_at_a_time
     def save_resume(body: ResumeBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
         if body.id and s.get(body.id, m.id) is None:
             raise HTTPException(404, f"no posting {body.id}")
@@ -1031,6 +1053,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         return {"saved": True}
 
     @app.post("/api/resume/tailor")
+    @one_at_a_time
     def start_tailored(body: TailorBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
         """Start a tailored copy for a posting from the master, by hand (no model involved)."""
         if s.get(body.id, m.id) is None:
