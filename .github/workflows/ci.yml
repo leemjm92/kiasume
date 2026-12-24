@@ -1,10 +1,18 @@
 # Tests, the installers and the background jobs on Linux, macOS and Windows.
 name: CI
 
+# Once per change: pull requests, and main after a merge. (Running on every push as well doubled each
+# PR's jobs, and GitHub gives up on a job that waits too long for a macOS runner.)
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+# A new push to a PR stops the run it replaces.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
