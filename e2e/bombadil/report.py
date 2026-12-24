@@ -3,7 +3,7 @@
 Each distinct violation once, with its evidence, how many states showed it, and the actions just before
 the first one; then the server's own errors; then what was reached, because a property nothing
 triggered proves nothing. Digits don't make a violation distinct (ids, counts, sizes). Failures the
-harness makes up (bin/claude's, serve.py's 404s) are counted, not listed.
+harness makes up (bin/claude's failures and refusals, serve.py's 404s) are counted, not listed.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-MADE_UP = re.compile(r"fake claude|\(mocked\)|answered HTTP 404")
+MADE_UP = re.compile(r"fake claude|\(mocked\)|answered HTTP 404|That doesn't look like a job posting")
 
 
 def key(s: str) -> str:
