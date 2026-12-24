@@ -51,6 +51,7 @@ function Form({ d, onClose, onDone }: { d: PostingDetail; onClose: () => void; o
   const [saving, setSaving] = useState(false)
 
   async function submit() {
+    if (!date) { toast('Enter the full date you applied on'); return }  // empty while half typed
     if (cover === 'upload' && !file) { toast('Choose the cover letter PDF you sent'); return }
     setSaving(true)
     try {
@@ -61,7 +62,7 @@ function Form({ d, onClose, onDone }: { d: PostingDetail; onClose: () => void; o
         for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
         cover_pdf_base64 = btoa(bin)
       }
-      const r = await api<Result>('/api/applied', { id: d.id, on_date: date || null, note, resume, cover, cover_pdf_base64 })
+      const r = await api<Result>('/api/applied', { id: d.id, on_date: date, note, resume, cover, cover_pdf_base64 })
       if (unsavedNotes.has(d.id)) await mark(qc, d.id, 'applied').catch(() => {})  // the posting's own note, typed before
       refreshApplications(qc, d.id)
       if (r.snapshot_error) toast(`Recorded, but the PDFs couldn’t be saved: ${r.snapshot_error}`)

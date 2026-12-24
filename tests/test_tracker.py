@@ -1,6 +1,6 @@
 import json
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -190,3 +190,36 @@ def test_open_until_filled_is_no_closing_date():
     from kiasume.tracker import closing_date
     assert closing_date({"closes": "9999-12-31"}) is None and closing_date({"closes": "2099-12-30"}) is None
     assert closing_date({"closes": "2026-11-30"}).isoformat() == "2026-11-30" and closing_date({}) is None
+
+
+def test_implausible_dates_are_refused(env):  # noqa: F811
+    _, client = env
+    day = lambda n: (date.today() + timedelta(days=n)).isoformat()  # noqa: E731
+    post = lambda path, **body: client.post(path, json=body)  # noqa: E731
+    bad = {day(2): "future", "9999-12-31": "future", "0026-12-20": "check the year"}
+    for on, why in bad.items():
+        r = post("/api/applied", id="mcf:0", on_date=on)
+        assert r.status_code == 400 and why in r.json()["detail"]
+    assert client.get("/api/applications").json() == []  # nothing recorded
+    ok = post("/api/applications/event", id="mcf:0", stage="applied", on_date=day(1))  # a time zone ahead
+    assert ok.status_code == 200
+    assert len(client.get("/api/applications/stats").json()["per_week"]) >= 1
+    for on in bad:
+        assert post("/api/applications/event", id="mcf:0", stage="offer", on_date=on).status_code == 400
+        assert post("/api/applications/event/edit", event_id=ok.json()["event_id"], on_date=on).status_code == 400
+    assert [e["on_date"] for e in client.get("/api/applications").json()[0]["events"]] == [day(1)]
+
+
+def test_bad_dates_already_stored_break_nothing(tmp_path):
+    s = Store(tmp_path / "jobs.db")
+    s.insert(Job(source="mcf", native_id="1", url="u", title="AI Engineer", company="Acme"), "new")
+    event = s.add_event("admin", "mcf:1", "applied", "0026-12-20", None)
+    now = date(2026, 12, 20)
+    weeks = tracker.analytics(CFG, s, "admin", now)["per_week"]
+    assert len(weeks) == tracker.MAX_WEEKS and weeks[-1]["week"] == "2026-12-14"
+    for on in ("9999-12-31", "2027-03-01", "2026-12-21"):
+        s.update_event("admin", event, on_date=on)
+        assert tracker.applications(CFG, s, "admin", now)[0]["status"] == "applied"
+        weeks = tracker.analytics(CFG, s, "admin", now)["per_week"]
+        assert 1 <= len(weeks) <= 2, on
+    assert weeks == [{"week": "2026-12-21", "count": 1}]  # a Sunday here, Monday in the browser

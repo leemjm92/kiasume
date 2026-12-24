@@ -39,6 +39,8 @@ RANK = {"applied": 0, "acknowledged": 1, "assessment": 2, "interview": 3, "offer
 RESPONSES = ("acknowledged", "assessment", "interview", "offer", "accepted", "declined", "rejected")
 GOV_SOURCES = ("careers_gov", "workday")
 BANDS = (("75-100", 75), ("50-74", 50), ("25-49", 25), ("0-24", 0))
+MAX_AGE_DAYS = 5 * 366  # older event dates are typos (year 0026)
+MAX_WEEKS = 104  # bars in "applications per week"
 _FAMILY = {"greenhouse": "ats", "lever": "ats", "ashby": "ats"}
 
 
@@ -49,6 +51,15 @@ def settings(cfg: dict[str, Any]) -> tuple[int, int]:
 
 def today() -> date:
     return date.today()
+
+
+def check_date(d: date) -> date:
+    """Refuse dates that can only be typos. A day ahead is fine: the browser's time zone may be."""
+    if d > today() + timedelta(days=1):
+        raise ValueError(f"{d.isoformat()} is in the future; check the date")
+    if d < today() - timedelta(days=MAX_AGE_DAYS):
+        raise ValueError(f"{d.isoformat()} is more than five years ago; check the year")
+    return d
 
 
 def closing_date(meta: dict[str, Any]) -> date | None:
@@ -97,7 +108,8 @@ def state(events: list[dict[str, Any]], closes: date | None, cfg: dict[str, Any]
     last = events[-1]
     stage = last["stage"]
     last_date = date.fromisoformat(last["on_date"])
-    due = last_date + timedelta(days=no_reply_days)
+    # (Capped: a year 9999 stored before dates were checked must not overflow.)
+    due = min(last_date, now + timedelta(days=1)) + timedelta(days=no_reply_days)
     if stage in ("applied", "acknowledged") and closes:
         due = max(due, closes + timedelta(days=after_closing))
     waiting = stage in ("applied", "acknowledged", "assessment", "interview")
@@ -213,7 +225,11 @@ def analytics(cfg: dict[str, Any], store: Store, user: str, now: date | None = N
         weeks[_week(a["applied_on"])] += 1
     per_week = []
     if weeks:
-        day, end = date.fromisoformat(min(weeks)), date.fromisoformat(_week((now or today()).isoformat()))
+        # Bounded, whatever dates are stored: the last MAX_WEEKS, up to this week (or next, for an
+        # application dated tomorrow in the browser's time zone).
+        this = now or today()
+        end = date.fromisoformat(max(_week(this.isoformat()), min(max(weeks), _week((this + timedelta(days=1)).isoformat()))))
+        day = min(end, max(date.fromisoformat(min(weeks)), end - timedelta(weeks=MAX_WEEKS - 1)))
         while day <= end:  # every week, empty ones included, so the bars read as a timeline
             per_week.append({"week": day.isoformat(), "count": weeks.get(day.isoformat(), 0)})
             day += timedelta(days=7)

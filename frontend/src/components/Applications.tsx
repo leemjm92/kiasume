@@ -114,7 +114,7 @@ type Editing = { mode: 'add'; stage: Stage } | { mode: 'edit'; event: AppEvent }
 
 // inline (phones): the row opens in place. Otherwise the open row is highlighted and shown on the right.
 function Row({ a, open, inline, onToggle }: { a: Application; open: boolean; inline: boolean; onToggle: () => void }) {
-  const since = a.days_since === 0 ? 'today' : `${a.days_since} d ago`
+  const since = a.days_since === 0 ? 'today' : a.days_since < 0 ? shortDate(a.last_date) : `${a.days_since} d ago`
   return (
     <li className={cn('flex flex-col', a.follow_up && 'border-l-4 border-l-unsure')}>
       <button type="button" onClick={onToggle} aria-expanded={inline ? open : undefined} aria-current={!inline && open ? 'true' : undefined}
@@ -196,6 +196,7 @@ function EventDialog({ a, editing, onClose }: { a: Application; editing: Editing
   const [saving, setSaving] = useState(false)
 
   async function run(path: string, body: unknown, done: string) {
+    if (!date) { toast('Enter the full date'); return }  // empty while half typed
     setSaving(true)
     try {
       await api(path, body)
@@ -205,8 +206,8 @@ function EventDialog({ a, editing, onClose }: { a: Application; editing: Editing
     } catch { /* api() already toasted */ } finally { setSaving(false) }
   }
   const save = () => ev
-    ? run('/api/applications/event/edit', { event_id: ev.id, stage: ev.stage === 'applied' ? null : stage, on_date: date || null, note }, 'Saved')
-    : run('/api/applications/event', { id: a.id, stage, on_date: date || null, note }, `Logged: ${STAGE_TEXT[stage].toLowerCase()}`)
+    ? run('/api/applications/event/edit', { event_id: ev.id, stage: ev.stage === 'applied' ? null : stage, on_date: date, note }, 'Saved')
+    : run('/api/applications/event', { id: a.id, stage, on_date: date, note }, `Logged: ${STAGE_TEXT[stage].toLowerCase()}`)
   const remove = () => {
     if (ev && confirm(`Delete “${eventText(ev)}” from this timeline?`)) void run('/api/applications/event/delete', { event_id: ev.id }, 'Deleted')
   }
