@@ -37,13 +37,13 @@ const text = extract(s => squash(s.document.body?.innerText, 300))
 const loading = extract(s => s.document.querySelector("[data-slot='skeleton']") !== null)
 /** What sticks out to the right when the page scrolls sideways: the innermost culprits. */
 const stickingOut = extract(s => {
-  const root = s.document.documentElement, width = s.window.innerWidth
+  const root = s.document.documentElement, width = s.window.innerWidth, left = root.getBoundingClientRect().left
   if (root.scrollWidth - width <= 1) return []
   const out = Array.from(s.document.body.querySelectorAll("*")).filter(el => {
     const at = el.getBoundingClientRect()
     // scrollWidth: a long word sticks out of a box that is itself narrow enough.
-    const spills = !el.matches("input, textarea, select") && s.window.getComputedStyle(el).overflowX === "visible" ? at.left + el.scrollWidth : 0
-    if (!at.width || Math.max(at.right, spills) + s.window.scrollX <= width + 1) return false
+    const spills = !el.matches("input, textarea, select") && s.window.getComputedStyle(el).overflowX === "visible" ? at.left + el.scrollWidth : -Infinity
+    if (!at.width || Math.max(at.right, spills) - left <= width + 1) return false
     for (let p: Element | null = el; p && p !== s.document.body; p = p.parentElement) {
       const style = s.window.getComputedStyle(p)
       if (style.position === "fixed" || (p !== el && style.overflowX !== "visible")) return false

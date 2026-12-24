@@ -27,7 +27,7 @@ done
 out=$PWD/e2e/bombadil/out/$(date +%Y%m%d-%H%M%S)-$base
 mkdir -p "$out/tmp"
 pids=()
-trap 'kill "${pids[@]}" 2>/dev/null || true;' EXIT
+trap 'kill "${pids[@]}" 2>/dev/null || true; wait 2>/dev/null || true' EXIT
 
 # Links to other sites go nowhere, and Chrome's own background requests neither.
 printf '#!/bin/sh\nexec "%s" --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" "$@"\n' "$chrome" >"$out/tmp/chrome"

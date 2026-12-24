@@ -158,7 +158,8 @@ def main() -> None:
     app = server.create_app(cfg)  # creates alex from the files above
     seed(db, cfg, args.profiles.split(","))
     print(f"data in {data}", flush=True)
-    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="info", access_log=True)
+    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="info", access_log=True,
+                timeout_graceful_shutdown=1)  # a browser may still be following a job
 
 
 if __name__ == "__main__":
