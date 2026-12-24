@@ -245,7 +245,7 @@ starts it.
   (.zip)** stores each one as a LinkedIn posting (the same row the LinkedIn source would make)
   without a Claude parse, skips the ones the app already has (same id or link, or same company and
   title from any source), and ranks the new ones for you, then shows added / already there / failed
-  / ranked. The zip is checked as untrusted data: at most 25 MB and 2,000 postings, only those file
+  / ranked. You can close the dialog meanwhile, or **Stop** the ranking (what is saved stays). The zip is checked as untrusted data: at most 25 MB and 2,000 postings, only those file
   names, every field validated.
 - Fetch and Rank run on the server, so they keep going if the phone sleeps. They refuse to
   start while the same work is already running from the command line (pid locks in `data/`).
