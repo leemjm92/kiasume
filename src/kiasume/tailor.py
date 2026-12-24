@@ -87,6 +87,15 @@ def resolve(data: dict[str, Any], raw: list[dict[str, Any]]) -> list[dict[str, A
     return out
 
 
+def same_place(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """Two proposals for the same thing: one line, field or item, however worded. Any number of lines can go
+    after a line, and new items in a section, so those are the same only with the same text."""
+    keys = {"replace": ("original",), "delete": ("original",), "insert_after": ("original", "text"),
+            "add_item": ("text",), "set_field": ("field",)}.get(a["action"], ())
+    where = [(c["target"] or {}).get("kind") and {**c["target"], "after": ""} for c in (a, b)]
+    return a["action"] == b["action"] and where[0] == where[1] and all(_norm(a[k]) == _norm(b[k]) for k in keys)
+
+
 def _add_target(data: dict[str, Any], ref: str, after: str) -> dict[str, str] | None:
     """add_item: the section, and the item it goes after ("" = first), by id."""
     named = dict(sections(data))

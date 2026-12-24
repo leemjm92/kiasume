@@ -645,10 +645,13 @@ def revise_application(cfg: dict[str, Any], store: Store, job_id: str, instructi
     sources = _sources(cfg, job_id, row, working)
     new = _intake(result["resume_changes"], working, sources)
     out = app_dir(cfg, job_id)
-    if not tailored_path(cfg, job_id).exists():
-        resume_mod.save(tailored_path(cfg, job_id), working)
-    _write(out / CHANGES, new, backup=True)
-    with LOCK:  # comments you added while Claude worked stay for the next revision
+    with LOCK:  # what you did while Claude worked stands: changes you decided don't come back, new comments stay
+        if not tailored_path(cfg, job_id).exists():
+            resume_mod.save(tailored_path(cfg, job_id), working)
+        waiting = {c["id"] for c in load_changes(cfg, job_id)}
+        decided = [c for c in changes if c["id"] not in waiting]
+        new = [c for c in new if not any(tailor.same_place(c, d) for d in decided)]
+        _write(out / CHANGES, new, backup=True)
         save_comments(cfg, job_id, [c for c in load_comments(cfg, job_id) if c not in comments])
     letter, answers = result["cover_letter"].strip(), result.get("answers", "").strip()
     for doc, text in ((LETTER_REF, letter), (ANSWERS_REF, answers)):

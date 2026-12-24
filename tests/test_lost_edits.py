@@ -64,6 +64,36 @@ def test_a_comment_added_while_claude_revises_is_kept(env):  # noqa: F811
     assert [c["text"] for c in applications.load_comments(cfg, "mcf:0")] == ["typed meanwhile"]
 
 
+def test_changes_decided_while_claude_revises_do_not_come_back(env):  # noqa: F811
+    cfg, client = env
+
+    def raw(action, text, original="", ref="experience.1", field=""):
+        return {"ref": ref, "action": action, "field": field, "original": original, "text": text, "risk": "safe", "why": "w"}
+
+    pipeline, workshops = "Built a deploy pipeline serving 40 teams", "Ran workshops & demos"
+    sent = [raw("replace", "Built the pipeline 40 teams deploy with", pipeline), raw("delete", "", workshops),
+            raw("insert_after", "Wrote the runbooks", workshops), raw("add_item", "Bot | Lead | 2024", ref="projects"),
+            raw("set_field", "Platform engineer", ref="basics", field="headline")]
+    changes = [{**c, "unbacked": []} for c in tailor.resolve(RESUME, sent)]
+    applications.save_changes(cfg, "mcf:0", changes)
+
+    def fake_call(*args, **kw):
+        for c, action in zip(changes, ("accept", "reject", "accept", "accept")):  # the headline stays undecided
+            r = client.post("/api/application/change", json={"id": "mcf:0", "change_id": c["id"], "action": action})
+            assert r.status_code == 200
+        reworded = [{**sent[0], "text": "Built the pipeline behind 40 teams"}, *sent[1:4], {**sent[4], "text": "Engineer"}]
+        return {"resume_changes": [*reworded, raw("insert_after", "Trained 12 people", pipeline)], "cover_letter": "",
+                "answers": "", "reply": "Done.", "style_notes": [], "web_facts": []}
+
+    store = Store(Path(cfg["run"]["db_path"]))
+    out = applications.revise_application(cfg, store, "mcf:0", "Shorter", call=fake_call)
+    store.close()
+    assert [c["text"] for c in applications.load_changes(cfg, "mcf:0")] == ["Engineer", "Trained 12 people"]
+    assert out["changes"] == 2
+    working = json.dumps(applications.working_copy(cfg, "mcf:0"))
+    assert "Built the pipeline 40 teams deploy with" in working and "Ran workshops" in working
+
+
 def test_pdf_without_chrome_says_so(env, monkeypatch, tmp_path):  # noqa: F811
     _, client = env
     monkeypatch.setattr(resume, "CHROME", tmp_path / "none")
