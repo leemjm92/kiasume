@@ -225,9 +225,48 @@ starts it.
   "Added by hand" and ranked for you straight away. If the app already has the posting (same link, or
   same company and title from any source) nothing is added and that one opens. A posting you add is
   ranked only for you.
+- **Capture LinkedIn as you browse, import the zip.** With the browser extension (`extension/`) loaded,
+  every LinkedIn job you open (a `/jobs/view/<id>` page, or the detail pane of a search with
+  `?currentJobId=`) is kept in the browser once its description has loaded: title, company, the
+  location / posted / applicants line, the description, and when. Opening it again overwrites it.
+  The description includes any part a "…see more" clamp hides, and after it "More details from the
+  page:" (pay, skills, about the company, the hiring team) when the page shows them. On LinkedIn
+  layouts without the known class names it falls back to the block under the "About the job" heading,
+  also inside open shadow roots. The capture shortcut (`Alt/Option+Shift+K` unless changed under the
+  popup's Settings) adds the job on screen at once. When it can't, the toast says why, the page's
+  console logs `[kiasume] nothing captured (step: …)`, and the popup shows the last failure with
+  **Copy details** (the failed step, selector counts and headings, no description text) to send with
+  a bug report. `node extension/test/run.mjs` (also run by pytest) checks capture against made-up
+  LinkedIn pages in headless Chrome.
+  The extension only reads what you have open: it never clicks, scrolls, navigates or fetches, so
+  LinkedIn sees nothing but your own browsing. The toolbar badge counts them; the popup's **Export
+  zip** downloads them all as `kiasume-YYYYMMDD-HHMM.zip` (`manifest.json` plus
+  `postings/<id>.json`) and **Clear** forgets them. In Add posting, **Import extension export
+  (.zip)** stores each one as a LinkedIn posting (the same row the LinkedIn source would make)
+  without a Claude parse, skips the ones the app already has (same id or link, or same company and
+  title from any source), and ranks the new ones for you, then shows added / already there / failed
+  / ranked. The zip is checked as untrusted data: at most 25 MB and 2,000 postings, only those file
+  names, every field validated.
 - Fetch and Rank run on the server, so they keep going if the phone sleeps. They refuse to
   start while the same work is already running from the command line (pid locks in `data/`).
 - Frontend dev: `cd frontend && npm run dev` proxies `/api` to a running `kiasume ui`.
+
+**Browser extension.** `extension/` is a Chrome extension that does Add posting from the page
+you are looking at, LinkedIn included. Load it once: `chrome://extensions` → Developer mode →
+Load unpacked → pick the `extension` folder (pin it; `Alt+Shift+J` opens it). On a job page, open
+it: it reads the title, company, link and posting text from the tab (LinkedIn's job panel, a page's
+schema.org JobPosting, else the page's main content; text you have selected wins), lets you fix
+them, and sends them to the running UI at http://127.0.0.1:18780 as you (log in there first). The
+server stores the link but never fetches it, since the browser already has the page; Claude
+reads the text as untrusted data and the posting is ranked as with Add posting, with
+"Open in Kiasumé" taking you to it. The extension makes no requests to job sites: it only reads
+the tab you opened it on, when you open it. For the UI behind Tailscale or `--token`, set the
+address (and token) under the popup's Settings.
+
+On LinkedIn jobs pages the extension also keeps each job you open (see the zip export and import
+above). To add the job on screen at once, press the capture shortcut (default `Option+Shift+K`;
+change it under the popup's Settings): a check-mark toast on the page confirms it. It only reads
+the page you are on.
 
 **On your phone.** The server only listens on 127.0.0.1. With [Tailscale](https://tailscale.com)
 on this machine and the phone (shown for macOS; elsewhere the command is just `tailscale`):

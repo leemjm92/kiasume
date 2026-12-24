@@ -31,18 +31,26 @@ const loadFilters = (): Filters => {
   try { return { ...DEFAULT_FILTERS, ...JSON.parse(localStorage.getItem(FILTER_KEY) ?? '{}') } } catch { return DEFAULT_FILTERS }
 }
 
+// /?posting=<id> opens that posting (the browser extension links here after adding one).
+function takeLinkedPosting(): string | null {
+  const id = new URLSearchParams(location.search).get('posting')
+  if (id) history.replaceState(null, '', location.pathname)
+  return id
+}
+
 type Progress = { type: string; source?: string; title?: string; fit?: string; score?: number; added?: number; done?: number }
 
 export default function App({ me }: { me: Me }) {
   const qc = useQueryClient()
   const isDesktop = useIsDesktop()
   const [filters, setFilters] = useState<Filters>(loadFilters)
-  const [selected, setSelected] = useState<string | null>(() => sessionStorage.getItem('jf-selected'))
+  const [linked] = useState(takeLinkedPosting)
+  const [selected, setSelected] = useState<string | null>(() => linked ?? sessionStorage.getItem('jf-selected'))
   useEffect(() => { if (selected) sessionStorage.setItem('jf-selected', selected) }, [selected])
-  const [sheetOpen, setSheetOpen] = useState(false)
+  const [sheetOpen, setSheetOpen] = useState(!!linked && !isDesktop)
   const [resumeOpen, setResumeOpen] = useState(false)
   const [applyFor, setApplyFor] = useState<string | null>(null)  // q: the Applied dialog for this posting
-  const [added, setAdded] = useState<string | null>(null)  // desktop: a posting just added by hand, in a side sheet
+  const [added, setAdded] = useState<string | null>(isDesktop ? linked : null)  // desktop: a posting just added by hand, in a side sheet
   const [last, setLast] = useState<Progress | null>(null)
   useEffect(() => localStorage.setItem(FILTER_KEY, JSON.stringify(filters)), [filters])
 
