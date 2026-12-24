@@ -227,6 +227,10 @@ starts it.
   ranked only for you.
 - Fetch and Rank run on the server, so they keep going if the phone sleeps. They refuse to
   start while the same work is already running from the command line (pid locks in `data/`).
+- Random use of the UI on made-up data, to find what the tests don't think of ([Bombadil](https://github.com/antithesishq/bombadil)):
+  `npm install --no-save --prefix e2e/bombadil @antithesishq/bombadil@0.9.0`, then `./e2e/bombadil/run.sh`
+  (about a minute, macOS / Linux). It never touches `data/`, job sites or the real `claude`. By hand
+  only, not in CI; what it checks is in `e2e/bombadil/kiasume.bombadil.ts`.
 - Frontend dev: `cd frontend && npm run dev` proxies `/api` to a running `kiasume ui`.
 
 **On your phone.** The server only listens on 127.0.0.1. With [Tailscale](https://tailscale.com)
