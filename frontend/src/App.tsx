@@ -40,7 +40,10 @@ export default function App({ me }: { me: Me }) {
   const [selected, setSelected] = useState<string | null>(() => sessionStorage.getItem('jf-selected'))
   useEffect(() => { if (selected) sessionStorage.setItem('jf-selected', selected) }, [selected])
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [resumeOpen, setResumeOpen] = useState(false)
+  // Which sheet the resume opened in stays put when the window is resized or the tablet turned: moving it
+  // between the two would drop unsaved edits.
+  const [resumeOpen, setResumeOpen] = useState<'side' | 'phone' | null>(null)
+  const [resumeDirty, setResumeDirty] = useState(false)
   const [applyFor, setApplyFor] = useState<string | null>(null)  // q: the Applied dialog for this posting
   const [added, setAdded] = useState<string | null>(null)  // desktop: a posting just added by hand, in a side sheet
   const [last, setLast] = useState<Progress | null>(null)
@@ -75,6 +78,11 @@ export default function App({ me }: { me: Me }) {
   }
   function quickMark(id: string, label: Label) {
     mark(qc, id, label).then(() => toast(`Marked ${LABEL_TEXT[label].toLowerCase()}`, 'success'), () => { /* api() already toasted */ })
+  }
+  function closeResume(open: boolean) {
+    if (open || (resumeDirty && !confirm('Close without saving your resume edits?'))) return
+    setResumeDirty(false)
+    setResumeOpen(null)
   }
 
   useEffect(() => {
@@ -117,7 +125,7 @@ export default function App({ me }: { me: Me }) {
         onClick={() => rankJob.start('/api/rank', {}).catch(() => {})}>
         <SparklesIcon />Rank{s?.pending ? <span className="tabular"> {s.pending}</span> : null}
       </BusyButton>
-      <Button variant="outline" size="lg" onClick={() => setResumeOpen(true)}><FileUserIcon />Resume</Button>
+      <Button variant="outline" size="lg" onClick={() => setResumeOpen(isDesktop ? 'side' : 'phone')}><FileUserIcon />Resume</Button>
       <AddPosting onOpen={id => { if (isDesktop) setAdded(id); else { setSelected(id); setSheetOpen(true) } }} />
     </>}>
       <div className="flex min-h-5 flex-col gap-1">
@@ -154,16 +162,16 @@ export default function App({ me }: { me: Me }) {
       </div>
 
       {/* The master resume; per-posting tailored copies live in each posting's drafts. */}
-      {isDesktop ? (
-        <Sheet open={resumeOpen} onOpenChange={setResumeOpen}>
-          <SheetContent side="right" className="flex flex-col gap-0 p-5 pt-10 data-[side=right]:w-[min(1400px,96vw)] data-[side=right]:sm:max-w-none">
+      {(resumeOpen ?? (isDesktop ? 'side' : 'phone')) === 'side' ? (
+        <Sheet open={!!resumeOpen} onOpenChange={closeResume}>
+          <SheetContent side="right" className="flex overflow-auto flex-col gap-0 p-5 pt-10 data-[side=right]:w-[min(1400px,96vw)] data-[side=right]:sm:max-w-none">
             <SheetHeader className="p-0 pb-2"><SheetTitle>Your resume</SheetTitle></SheetHeader>
-            {resumeOpen && <ResumeEditor className="flex-1" />}
+            {resumeOpen && <ResumeEditor className="flex-1" onDirty={setResumeDirty} />}
           </SheetContent>
         </Sheet>
       ) : (
-        <PhoneSheet open={resumeOpen} onOpenChange={setResumeOpen} title="Your resume" bodyClassName="pt-0">
-          {resumeOpen && <ResumeEditor />}
+        <PhoneSheet open={!!resumeOpen} onOpenChange={closeResume} title="Your resume" bodyClassName="pt-0">
+          {resumeOpen && <ResumeEditor onDirty={setResumeDirty} />}
         </PhoneSheet>
       )}
 
