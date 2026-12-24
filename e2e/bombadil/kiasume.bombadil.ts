@@ -54,7 +54,8 @@ const stickingOut = extract(s => {
   // None: something absolutely positioned got out of a clipping parent, so name whatever reaches furthest.
   const furthest = () => Array.from(s.document.body.querySelectorAll("*")).filter(el => s.window.getComputedStyle(el).position === "absolute")
     .sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right).slice(0, 1)
-  return (inner.length ? inner.slice(0, 3) : furthest()).map(el => `${describe(el)} [${width < 640 ? "phone" : "wide"}]`)
+  const named = (inner.length ? inner.slice(0, 3) : furthest()).map(el => `${describe(el)} [${width < 640 ? "phone" : "wide"}]`)
+  return named.length ? named : ["(nothing found that sticks out)"]
 })
 const serverErrors = extract(s => s.window.performance.getEntriesByType("resource")
   .filter(e => Number(Reflect.get(e, "responseStatus")) >= 500)

@@ -20,7 +20,9 @@ from urllib.parse import unquote, urlsplit
 MADE_UP = re.compile(r"fake claude|\(mocked\)|answered HTTP 404|That doesn't look like a job posting")
 
 
-def key(s: str) -> str:
+def key(s: str, prop: str = "", path: str = "") -> str:
+    if prop == "noSidewaysScroll":  # the words around it are often typed ones too: one per kind of element and page
+        return f"{s.split('>')[0]} on {re.sub(r'^/apply/.*', '/apply', path)}"
     s = re.sub(r'^(<[^>]*>) ".*" near ', r"\1 near ", s)  # an element's own text may be what was typed
     return re.sub(r"\d+", "#", s)
 
@@ -100,7 +102,7 @@ def main(out: Path, bombadil: str) -> None:
                     # Both exception properties read the same list.
                     if v["name"] == ("noUncaughtExceptions" if e.startswith("Uncaught (in promise)") else "noUnhandledPromiseRejections"):
                         continue
-                    f = findings.setdefault((v["name"], key(e)), {"evidence": e, "states": Counter(), "path": path, "before": list(recent),
+                    f = findings.setdefault((v["name"], key(e, v["name"], path)), {"evidence": e, "states": Counter(), "path": path, "before": list(recent),
                                                                 "at": (m["timestamp"] - all_states[0]["timestamp"]) / 1e6})
                     f["states"][name] += 1
             for s in m["snapshots"]:
