@@ -250,7 +250,13 @@ try {
   chrome.kill()
   server.close()
   await new Promise(r => chrome.once('exit', r)).catch(() => {})
-  fs.rmSync(tmp, { recursive: true, force: true })
+  // Chrome's helper processes can still be writing to the profile for a moment after it exits: retry, and
+  // never let a leftover temp folder fail a run whose checks passed.
+  try {
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  } catch (e) {
+    console.log(`left ${tmp} behind: ${e.message}`)
+  }
 }
 
 const failed = results.filter(r => !r.ok)
