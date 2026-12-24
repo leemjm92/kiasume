@@ -32,7 +32,7 @@ import { useIsDesktop } from '@/hooks/use-media-query'
 import { api } from '@/lib/api'
 import type { Me } from '@/lib/auth'
 import { useJob } from '@/lib/jobs'
-import { navigate } from '@/lib/nav'
+import { navigate, useUnsaved } from '@/lib/nav'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import type { PostingDetail, ResumeChange, Review, StyleNote } from '@/lib/types'
@@ -374,6 +374,7 @@ function PickPopover({ id, pick, change, deciding = [], onDecide, onClose, onCom
 }) {
   const [text, setText] = useState('')
   const [adding, run] = useAction()
+  useUnsaved(!!text.trim())
   const inFlight = !!change && (deciding.includes(change.id) || deciding.includes('all'))
   const add = () => run(async () => {
     if (!text.trim()) return
@@ -590,6 +591,7 @@ function ChangeText({ c }: { c: ResumeChange }) {
 function AskClaude({ id, r, revise, busy }: { id: string; r: Review; revise: JobLike; busy: boolean }) {
   const qc = useQueryClient()
   const [instruction, setInstruction] = useState('')
+  useUnsaved(!!instruction.trim())
   const [history, setHistory] = usePersistedOpen('jf-history-open', false)
   const canSend = (r.comments.length > 0 || instruction.trim().length > 0) && !busy
 
@@ -665,6 +667,7 @@ const SCOPE_TEXT: Record<StyleNote['scope'], string> = {
 function StyleSuggestion({ id, n }: { id: string; n: StyleNote }) {
   const qc = useQueryClient()
   const [note, setNote] = useState(n.note)
+  useUnsaved(note !== n.note)
   const [acting, run] = useAction()
   const act = (action: 'accept' | 'dismiss') => run(async () => {
     await api('/api/application/style-note', { id, note_id: n.id, action, note })

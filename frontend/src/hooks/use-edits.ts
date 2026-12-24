@@ -1,6 +1,7 @@
 // Forms over data the server also changes: typed edits outlive a refetch and a save in flight.
 import { useRef, useState } from 'react'
 import { ApiError } from '@/lib/api'
+import { useUnsaved } from '@/lib/nav'
 
 const sameJson = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
 
@@ -14,6 +15,7 @@ export function useEdits<T>(server: T, same: (a: T, b: T) => boolean = sameJson)
   const [version, setVersion] = useState(0)
   const [conflict, setConflict] = useState(false)
   const dirty = !same(value, base)
+  useUnsaved(dirty)
 
   if (!same(seen, server)) {
     setSeen(server)

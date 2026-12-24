@@ -17,6 +17,7 @@ import { useIsDesktop } from '@/hooks/use-media-query'
 import { api, ApiError } from '@/lib/api'
 import { logout, type Me } from '@/lib/auth'
 import { useJob } from '@/lib/jobs'
+import { mayLeave, useUnsaved } from '@/lib/nav'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
@@ -48,6 +49,7 @@ export function Onboarding({ me }: { me: Me }) {
   // Kept here, so going back a step and forward again loses nothing.
   const [answers, setAnswers] = useState<Record<string, string> | null>(null)
   const [setup, setSetup] = useState<Setup | null>(null)
+  useUnsaved(setup !== null || (answers !== null && !sameAnswers(answers, suggestions.data?.answers ?? {})))
 
   const failed = (!settings.data && settings.error) || (suggestions.data === undefined && suggestions.error)
   if (failed) return (
@@ -82,6 +84,9 @@ export function Onboarding({ me }: { me: Me }) {
   )
 }
 
+const sameAnswers = (a: Record<string, string>, b: Record<string, string>) =>
+  QUESTIONS.every(q => (a[q.key] ?? '').trim() === (b[q.key] ?? '').trim())
+
 const setupOf = (s: Suggestions): Setup => ({ profile: s.profile_md, search: { queries: s.queries,
   title_include: s.title_include, title_exclude: s.title_exclude, companies: s.companies } })
 
@@ -98,7 +103,7 @@ function Frame({ me, step, children }: { me: Me; step: number; children: React.R
               : i < step ? 'bg-muted text-foreground' : 'text-muted-foreground')}>{i + 1}. {s}</li>
           ))}
         </ol>
-        <Button variant="ghost" size="sm" className="ml-auto" onClick={() => void logout(qc)}><LogOutIcon />Log out</Button>
+        <Button variant="ghost" size="sm" className="ml-auto" onClick={() => { if (mayLeave()) void logout(qc) }}><LogOutIcon />Log out</Button>
       </header>
       {children}
     </div>
