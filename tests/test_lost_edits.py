@@ -94,6 +94,27 @@ def test_changes_decided_while_claude_revises_do_not_come_back(env):  # noqa: F8
     assert "Built the pipeline 40 teams deploy with" in working and "Ran workshops" in working
 
 
+def test_changes_decided_during_a_redraft_do_not_come_back(env):  # noqa: F811
+    cfg, client = env
+    store = Store(Path(cfg["run"]["db_path"]))
+    store.set_label("mcf:0", "interested", None, "admin")
+    workshops = {**RAW[0], "original": "Ran workshops & demos", "text": "Taught 12 people"}
+    changes = [{**c, "unbacked": []} for c in tailor.resolve(RESUME, [*RAW, workshops])]
+    applications.save_changes(cfg, "mcf:0", changes)
+
+    def fake_call(*args, **kw):
+        for c, action in zip(changes, ("accept", "reject")):  # the workshops line stays undecided
+            r = client.post("/api/application/change", json={"id": "mcf:0", "change_id": c["id"], "action": action})
+            assert r.status_code == 200
+        return {"requirements": [], "resume_changes": [{**RAW[0], "text": "Reworded"}, RAW[1], workshops],
+                "other_suggestions": [], "cover_letter": "Dear team,", "honest_gaps": [], "to_confirm": [], "web_facts": []}
+
+    applications.draft_application(cfg, store, "mcf:0", call=fake_call)
+    store.close()
+    assert [c["text"] for c in applications.load_changes(cfg, "mcf:0")] == ["Taught 12 people"]
+    assert "Built the pipeline 40 teams deploy with" in json.dumps(applications.working_copy(cfg, "mcf:0"))
+
+
 def test_pdf_without_chrome_says_so(env, monkeypatch, tmp_path):  # noqa: F811
     _, client = env
     monkeypatch.setattr(resume, "CHROME", tmp_path / "none")

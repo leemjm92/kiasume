@@ -453,6 +453,15 @@ def _intake(raw: list[dict[str, Any]], working: dict[str, Any], sources: list[st
     return changes
 
 
+def _still_open(cfg: dict[str, Any], job_id: str, before: list[dict[str, Any]],
+                new: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Claude's new changes without those you accepted or rejected while it worked (`before`: what was
+    pending when it started)."""
+    waiting = {c["id"] for c in load_changes(cfg, job_id)}
+    decided = [c for c in before if c["id"] not in waiting]
+    return [c for c in new if not any(tailor.same_place(c, d) for d in decided)]
+
+
 def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -508,7 +517,7 @@ def draft_application(cfg: dict[str, Any], store: Store, job_id: str, force: boo
     if not force and row["user_label"] not in ELIGIBLE_LABELS:
         raise ValueError(f"{job_id} is marked {row['user_label'] or 'nothing'}; mark it applied or interested first")
     acfg = cfg.get("applications", {})
-    working = working_copy(cfg, job_id)
+    working, pending = working_copy(cfg, job_id), load_changes(cfg, job_id)
     model, effort = acfg.get("model", "claude-opus-5-5"), acfg.get("effort", "high")
     system = system_prompt(cfg, working, load_extra(cfg, job_id))
     session_id = str(uuid.uuid4())
@@ -529,9 +538,11 @@ def draft_application(cfg: dict[str, Any], store: Store, job_id: str, force: boo
         path.write_text(text, encoding="utf-8")
     if (out / "cover-letter.proposed.md").exists():  # a new draft's letter replaces any waiting proposal
         (out / "cover-letter.proposed.md").replace(out / f"cover-letter.{datetime.now():%Y%m%d-%H%M%S}.rejected.md")
-    if not tailored_path(cfg, job_id).exists():
-        resume_mod.save(tailored_path(cfg, job_id), working)
-    _write(out / CHANGES, changes, backup=True)
+    with LOCK:
+        if not tailored_path(cfg, job_id).exists():
+            resume_mod.save(tailored_path(cfg, job_id), working)
+        changes = _still_open(cfg, job_id, pending, changes)
+        _write(out / CHANGES, changes, backup=True)
     _write(out / SESSION, {"session_id": session_id, "system": system, "model": model, "effort": effort,
                            "started": _now(), "turns": [{"role": "draft", "at": _now(), "changes": len(changes)}]},
            backup=True)
@@ -648,9 +659,7 @@ def revise_application(cfg: dict[str, Any], store: Store, job_id: str, instructi
     with LOCK:  # what you did while Claude worked stands: changes you decided don't come back, new comments stay
         if not tailored_path(cfg, job_id).exists():
             resume_mod.save(tailored_path(cfg, job_id), working)
-        waiting = {c["id"] for c in load_changes(cfg, job_id)}
-        decided = [c for c in changes if c["id"] not in waiting]
-        new = [c for c in new if not any(tailor.same_place(c, d) for d in decided)]
+        new = _still_open(cfg, job_id, changes, new)
         _write(out / CHANGES, new, backup=True)
         save_comments(cfg, job_id, [c for c in load_comments(cfg, job_id) if c not in comments])
     letter, answers = result["cover_letter"].strip(), result.get("answers", "").strip()
