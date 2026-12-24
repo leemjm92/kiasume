@@ -12,6 +12,9 @@ import { toast } from '@/lib/toast'
 export type Company = { name: string; ats: 'greenhouse' | 'lever' | 'ashby'; slug: string; jobs?: number }
 export type SearchSettings = { queries: string[]; title_include: string[]; title_exclude: string[]; companies: Company[] }
 
+// Changes go in as updates: checking a board takes seconds, and what was edited meanwhile must stay.
+type Update<T> = (fn: (v: T) => T) => void
+
 export function TermsEditor({ label, hint, values, onChange, placeholder }: {
   label: string; hint: string; values: string[]; onChange: (v: string[]) => void; placeholder: string
 }) {
@@ -31,20 +34,20 @@ export function TermsEditor({ label, hint, values, onChange, placeholder }: {
       <span className="text-xs text-muted-foreground">{hint}</span>
       <div className="flex flex-wrap items-center gap-1.5 rounded-lg border p-2">
         {values.map(v => (
-          <Badge key={v} variant="secondary" className="gap-1 pr-1 font-normal">
+          <Badge key={v} variant="secondary" className="h-auto max-w-full gap-1 pr-1 font-normal whitespace-normal">
             {v}
             <button type="button" aria-label={`Remove ${v}`} className="relative rounded after:absolute after:-inset-2 hover:bg-foreground/10" onClick={() => onChange(values.filter(x => x !== v))}>
               <XIcon className="size-3" /></button>
           </Badge>
         ))}
-        <input value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={onKey} onBlur={add} placeholder={placeholder}
+        <input aria-label={label} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={onKey} onBlur={add} placeholder={placeholder}
           className="min-w-32 flex-1 bg-transparent px-1 text-base outline-none md:text-sm placeholder:text-muted-foreground" />
       </div>
     </div>
   )
 }
 
-export function CompaniesEditor({ values, onChange }: { values: Company[]; onChange: (v: Company[]) => void }) {
+export function CompaniesEditor({ values, onChange }: { values: Company[]; onChange: Update<Company[]> }) {
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
   const [ats, setAts] = useState('unknown')
@@ -54,7 +57,7 @@ export function CompaniesEditor({ values, onChange }: { values: Company[]; onCha
     setBusy(true)
     try {
       const found = await api<Company>('/api/onboarding/check-company', { name: name || slug, slug, ats }, { quiet: true, retries: 0 })
-      if (!values.some(c => c.ats === found.ats && c.slug === found.slug)) onChange([...values, found])
+      onChange(cs => cs.some(c => c.ats === found.ats && c.slug === found.slug) ? cs : [...cs, found])
       toast(`Found ${found.name} on ${found.ats} (${found.jobs} open roles)`, 'success')
       setName(''); setSlug('')
     } catch (e) { toast(errorMessage(e)) } finally { setBusy(false) }
@@ -73,14 +76,14 @@ export function CompaniesEditor({ values, onChange }: { values: Company[]; onCha
               <span className="flex-1">{c.name}</span>
               <span className="text-xs text-muted-foreground">{c.ats}/{c.slug}{c.jobs != null && ` · ${c.jobs} roles`}</span>
               <Button size="icon-sm" variant="ghost" aria-label={`Remove ${c.name}`}
-                onClick={() => onChange(values.filter(x => x !== c))}><XIcon /></Button>
+                onClick={() => onChange(cs => cs.filter(x => x !== c))}><XIcon /></Button>
             </li>
           ))}
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <Input className="w-36" placeholder="Name" value={name} onChange={e => setName(e.target.value)} />
-        <Input className="w-36" placeholder="Board slug" value={slug} onChange={e => setSlug(e.target.value)} />
+        <Input className="w-36" aria-label="Company name" placeholder="Name" value={name} onChange={e => setName(e.target.value)} />
+        <Input className="w-36" aria-label="Board slug" placeholder="Board slug" value={slug} onChange={e => setSlug(e.target.value)} />
         <Select value={ats} onValueChange={setAts}>
           <SelectTrigger className="w-36" aria-label="Job board"><SelectValue /></SelectTrigger>
           <SelectContent position="popper">
@@ -97,17 +100,17 @@ export function CompaniesEditor({ values, onChange }: { values: Company[]; onCha
   )
 }
 
-export function SearchFields({ s, onChange }: { s: SearchSettings; onChange: (s: SearchSettings) => void }) {
+export function SearchFields({ s, onChange }: { s: SearchSettings; onChange: Update<SearchSettings> }) {
   return (
     <div className="flex flex-col gap-5">
-      <TermsEditor label="Search terms" placeholder="e.g. data analyst" values={s.queries} onChange={v => onChange({ ...s, queries: v })}
+      <TermsEditor label="Search terms" placeholder="e.g. data analyst" values={s.queries} onChange={v => onChange(x => ({ ...x, queries: v }))}
         hint="Searched on MyCareersFuture, the public service Workday site and LinkedIn, the way a recruiter would title the roles you want." />
       <TermsEditor label="Titles must contain one of" placeholder="e.g. analy" values={s.title_include}
-        onChange={v => onChange({ ...s, title_include: v })}
+        onChange={v => onChange(x => ({ ...x, title_include: v }))}
         hint="Matched at the start of a word: “analy” catches analyst and analytics. Postings whose title has none of these never reach your list." />
       <TermsEditor label="Never show titles with" placeholder="e.g. intern" values={s.title_exclude}
-        onChange={v => onChange({ ...s, title_exclude: v })} hint="Roles you would never take." />
-      <CompaniesEditor values={s.companies} onChange={v => onChange({ ...s, companies: v })} />
+        onChange={v => onChange(x => ({ ...x, title_exclude: v }))} hint="Roles you would never take." />
+      <CompaniesEditor values={s.companies} onChange={fn => onChange(x => ({ ...x, companies: fn(x.companies) }))} />
     </div>
   )
 }

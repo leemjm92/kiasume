@@ -2,9 +2,9 @@
 // few questions, then review the drafted profile and search setup. Each step is saved on the
 // server, so leaving and coming back resumes where you were.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftIcon, ArrowRightIcon, FileUpIcon, LogOutIcon, SparklesIcon } from 'lucide-react'
+import { ArrowLeftIcon, ArrowRightIcon, FileUpIcon, LogOutIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react'
 import { useState } from 'react'
-import { JobProgress } from '@/components/kit'
+import { EmptyHint, JobProgress } from '@/components/kit'
 import { ResumeEditor } from '@/components/ResumeEditor'
 import { SearchFields, type SearchSettings } from '@/components/SearchSetup'
 import { Button } from '@/components/ui/button'
@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { useAction } from '@/hooks/use-edits'
 import { useIsDesktop } from '@/hooks/use-media-query'
 import { api, ApiError } from '@/lib/api'
 import { logout, type Me } from '@/lib/auth'
@@ -21,6 +22,7 @@ import { cn } from '@/lib/utils'
 
 type Settings = SearchSettings & { profile: string; has_resume: boolean }
 type Suggestions = SearchSettings & { profile_md: string; notes: string; answers: Record<string, string> }
+type Setup = { profile: string; search: SearchSettings }  // step 4, as edited
 const STEPS = ['Resume', 'Check it', 'About you', 'Your setup']
 
 const QUESTIONS: { key: string; label: string; placeholder: string; long?: boolean }[] = [
@@ -43,22 +45,45 @@ export function Onboarding({ me }: { me: Me }) {
     }
   } })
   const [step, setStep] = useState<number | null>(null)
+  // Kept here, so going back a step and forward again loses nothing.
+  const [answers, setAnswers] = useState<Record<string, string> | null>(null)
+  const [setup, setSetup] = useState<Setup | null>(null)
 
+  const failed = (!settings.data && settings.error) || (suggestions.data === undefined && suggestions.error)
+  if (failed) return (
+    <Frame me={me} step={0}>
+      <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load your setup" description={String(failed)}
+        action={<Button size="sm" variant="outline" onClick={() => { void settings.refetch(); void suggestions.refetch() }}>Try again</Button>} />
+    </Frame>
+  )
   if (!settings.data || suggestions.data === undefined) return <Frame me={me} step={0}><Skeleton className="h-64" /></Frame>
   const current = step ?? (suggestions.data ? 3 : settings.data.has_resume ? 1 : 0)
   const go = (n: number) => setStep(n)
-  const refresh = () => { void qc.invalidateQueries({ queryKey: ['settings'] }); void qc.invalidateQueries({ queryKey: ['suggestions'] }) }
+  const s = suggestions.data
+  const uploaded = () => {
+    void qc.invalidateQueries({ queryKey: ['settings'] })
+    qc.removeQueries({ queryKey: ['resume', 'master'] })  // read from the PDF before this one
+    go(1)
+  }
+  const suggested = async () => {
+    await qc.invalidateQueries({ queryKey: ['suggestions'] })  // step 4 starts from the new ones
+    setSetup(null)
+    go(3)
+  }
 
   return (
     <Frame me={me} step={current}>
-      {current === 0 && <Upload onDone={() => { refresh(); go(1) }} />}
+      {current === 0 && <Upload onDone={uploaded} onKeep={settings.data.has_resume ? () => go(1) : undefined} />}
       {current === 1 && <Check onBack={() => go(0)} onNext={() => go(2)} />}
-      {current === 2 && <Questions initial={suggestions.data?.answers ?? {}} onBack={() => go(1)}
-        onDone={() => { refresh(); go(3) }} />}
-      {current === 3 && suggestions.data && <Review s={suggestions.data} onBack={() => go(2)} />}
+      {current === 2 && <Questions answers={answers ?? s?.answers ?? {}} onChange={setAnswers} onBack={() => go(1)}
+        onDone={() => void suggested()} onKeep={s ? () => go(3) : undefined} />}
+      {current === 3 && s && <Review notes={s.notes} onChange={fn => setSetup(v => fn(v ?? setupOf(s)))} setup={setup ?? setupOf(s)} onBack={() => go(2)} />}
     </Frame>
   )
 }
+
+const setupOf = (s: Suggestions): Setup => ({ profile: s.profile_md, search: { queries: s.queries,
+  title_include: s.title_include, title_exclude: s.title_exclude, companies: s.companies } })
 
 function Frame({ me, step, children }: { me: Me; step: number; children: React.ReactNode }) {
   const qc = useQueryClient()
@@ -80,7 +105,7 @@ function Frame({ me, step, children }: { me: Me; step: number; children: React.R
   )
 }
 
-function Upload({ onDone }: { onDone: () => void }) {
+function Upload({ onDone, onKeep }: { onDone: () => void; onKeep?: () => void }) {
   const job = useJob<{ type: string }>('parse', () => {}, snap => { if (snap.status === 'done') onDone() })
   const [name, setName] = useState('')
 
@@ -101,9 +126,13 @@ function Upload({ onDone }: { onDone: () => void }) {
       <label className={cn('flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed p-10 text-sm text-muted-foreground hover:bg-muted/40',
         job.running && 'pointer-events-none opacity-60')}>
         <FileUpIcon className="size-8" />{name || 'Choose a PDF'}
-        <input type="file" accept="application/pdf" className="sr-only" onChange={e => void pick(e.target.files?.[0])} />
+        <input type="file" accept="application/pdf" className="sr-only" onChange={e => {
+          void pick(e.target.files?.[0])
+          e.target.value = ''  // so the same file can be chosen again after a failure
+        }} />
       </label>
       <JobProgress job={job} label="Reading your resume (about a minute)" />
+      {onKeep && !job.running && <div><Button variant="outline" onClick={onKeep}>Keep the resume already read<ArrowRightIcon /></Button></div>}
     </section>
   )
 }
@@ -112,6 +141,8 @@ function Check({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
   const isDesktop = useIsDesktop()
   const [view, setView] = useState<'pdf' | 'rendered'>('pdf')
   const [rev, setRev] = useState(0)
+  const [dirty, setDirty] = useState(false)
+  const leave = (go: () => void) => { if (!dirty || confirm('Leave without saving your resume edits? They will be lost.')) go() }
   const left = (
     <div className="flex min-h-0 flex-col gap-2">
       <ToggleGroup type="single" variant="outline" size="sm" value={view} onValueChange={v => v && setView(v as 'pdf' | 'rendered')} className="self-start">
@@ -129,16 +160,18 @@ function Check({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
       <div className={cn('grid gap-4', isDesktop && 'grid-cols-2')}>
         {left}
         <div className={cn(isDesktop && 'h-[calc(100vh-10rem)] overflow-auto pr-1')}>
-          <ResumeEditor preview={false} onSaved={() => setRev(n => n + 1)} />
+          <ResumeEditor preview={false} onSaved={() => setRev(n => n + 1)} onDirty={setDirty} />
         </div>
       </div>
-      <Nav onBack={onBack} next={<Button onClick={onNext}>Looks right<ArrowRightIcon /></Button>} />
+      <Nav onBack={() => leave(onBack)} next={<Button onClick={() => leave(onNext)}>Looks right<ArrowRightIcon /></Button>} />
     </section>
   )
 }
 
-function Questions({ initial, onBack, onDone }: { initial: Record<string, string>; onBack: () => void; onDone: () => void }) {
-  const [answers, setAnswers] = useState<Record<string, string>>(initial)
+function Questions({ answers, onChange, onBack, onDone, onKeep }: {
+  answers: Record<string, string>; onChange: (a: Record<string, string>) => void
+  onBack: () => void; onDone: () => void; onKeep?: () => void
+}) {
   const job = useJob<{ type: string }>('suggest', () => {}, snap => { if (snap.status === 'done') onDone() })
   return (
     <section className="flex max-w-2xl flex-col gap-4">
@@ -147,44 +180,45 @@ function Questions({ initial, onBack, onDone }: { initial: Record<string, string
         <label key={q.key} className="flex flex-col gap-1.5 text-sm">
           {q.label}
           {q.long
-            ? <Textarea rows={2} placeholder={q.placeholder} value={answers[q.key] ?? ''} onChange={e => setAnswers({ ...answers, [q.key]: e.target.value })} />
-            : <Input placeholder={q.placeholder} value={answers[q.key] ?? ''} onChange={e => setAnswers({ ...answers, [q.key]: e.target.value })} />}
+            ? <Textarea rows={2} placeholder={q.placeholder} value={answers[q.key] ?? ''} onChange={e => onChange({ ...answers, [q.key]: e.target.value })} />
+            : <Input placeholder={q.placeholder} value={answers[q.key] ?? ''} onChange={e => onChange({ ...answers, [q.key]: e.target.value })} />}
         </label>
       ))}
       <JobProgress job={job} label="Drafting your profile and search setup (1-2 min)" />
-      <Nav onBack={onBack} next={<Button disabled={job.running} onClick={() => job.start('/api/onboarding/suggest', { answers }).catch(() => {})}>
-        <SparklesIcon />Suggest my setup</Button>} />
+      <Nav onBack={onBack} next={<>
+        <Button disabled={job.running} onClick={() => job.start('/api/onboarding/suggest', { answers }).catch(() => {})}>
+          <SparklesIcon />Suggest my setup</Button>
+        {onKeep && !job.running && <Button variant="outline" onClick={onKeep}>Keep the current setup<ArrowRightIcon /></Button>}
+      </>} />
     </section>
   )
 }
 
-function Review({ s, onBack }: { s: Suggestions; onBack: () => void }) {
+function Review({ notes, setup, onChange, onBack }: {
+  notes: string; setup: Setup; onChange: (fn: (s: Setup) => Setup) => void; onBack: () => void
+}) {
   const qc = useQueryClient()
-  const [profile, setProfile] = useState(s.profile_md)
-  const [search, setSearch] = useState<SearchSettings>({ queries: s.queries, title_include: s.title_include,
-    title_exclude: s.title_exclude, companies: s.companies })
-  const [busy, setBusy] = useState(false)
+  const { profile, search } = setup
+  const [busy, run] = useAction()
 
-  async function finish() {
-    setBusy(true)
-    try {
-      await api('/api/me/settings', { profile, ...search, onboarded: true })
-      toast('All set. New postings for your searches arrive with the next Fetch; then press Rank.', 'success')
-      void qc.invalidateQueries({ queryKey: ['me'] })
-    } finally { setBusy(false) }
-  }
+  const finish = () => run(async () => {
+    await api('/api/me/settings', { profile, ...search, onboarded: true })
+    toast('All set. New postings for your searches arrive with the next Fetch; then press Rank.', 'success')
+    void qc.invalidateQueries({ queryKey: ['settings'] })
+    void qc.invalidateQueries({ queryKey: ['me'] })
+  })
 
   return (
     <section className="grid gap-6 lg:grid-cols-2">
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium">Your profile</span>
         <span className="text-xs text-muted-foreground">This is what the ranking reads for every posting. Fix anything marked “(guess)”.</span>
-        <Textarea value={profile} onChange={e => setProfile(e.target.value)} rows={28}
+        <Textarea aria-label="Your profile" value={profile} onChange={e => onChange(x => ({ ...x, profile: e.target.value }))} rows={28}
           className="max-h-[70dvh] font-mono text-base leading-relaxed md:text-xs lg:max-h-none" />
       </div>
       <div className="flex flex-col gap-5">
-        {s.notes && <p className="rounded-lg bg-muted/60 p-3 text-sm">{s.notes}</p>}
-        <SearchFields s={search} onChange={setSearch} />
+        {notes && <p className="rounded-lg bg-muted/60 p-3 text-sm">{notes}</p>}
+        <SearchFields s={search} onChange={fn => onChange(x => ({ ...x, search: fn(x.search) }))} />
         <Nav onBack={onBack} next={<Button disabled={busy || !profile.trim() || !search.title_include.length} onClick={() => void finish()}>
           Finish<ArrowRightIcon /></Button>} />
         {!search.title_include.length && <p className="text-xs text-fail">Add at least one title keyword, or every posting would be ranked for you.</p>}
@@ -194,5 +228,5 @@ function Review({ s, onBack }: { s: Suggestions; onBack: () => void }) {
 }
 
 function Nav({ onBack, next }: { onBack: () => void; next: React.ReactNode }) {
-  return <div className="flex items-center gap-2"><Button variant="ghost" onClick={onBack}><ArrowLeftIcon />Back</Button>{next}</div>
+  return <div className="flex flex-wrap items-center gap-2"><Button variant="ghost" onClick={onBack}><ArrowLeftIcon />Back</Button>{next}</div>
 }
