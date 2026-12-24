@@ -444,3 +444,16 @@ def test_marking_without_a_note_keeps_the_saved_one(env):
     assert mark(label="interested", note="") is None and saved() is None  # cleared on purpose
     mark(label="interested", note="again")
     assert mark(label=None) is None and saved() is None
+
+
+def test_search_takes_percent_and_underscore_literally(env):
+    cfg, client = env
+    store = Store(Path(cfg["run"]["db_path"]))
+    store.db.execute("UPDATE jobs SET title = 'Engineer, 100% remote' WHERE id = 'mcf:0'")
+    store.db.execute(r"UPDATE jobs SET title = 'C:\dev_ops' WHERE id = 'mcf:2'")
+    store.db.commit()
+    store.close()
+    found = lambda q: [p["id"] for p in client.get("/api/postings", params={"q": q}).json()]  # noqa: E731
+    assert found("100%") == found("%") == ["mcf:0"]
+    assert found("_") == found("\\") == ["mcf:2"]
+    assert len(found("acme")) == 3

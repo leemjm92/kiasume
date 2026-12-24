@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -499,8 +500,8 @@ class Store:
             where.append(f"m.label IN ({','.join('?' * len(labels))})")
             args += labels
         if query:
-            where.append("(j.title LIKE ? OR j.company LIKE ?)")
-            args += [f"%{query}%", f"%{query}%"]
+            where.append(r"(j.title LIKE ? ESCAPE '\' OR j.company LIKE ? ESCAPE '\')")
+            args += ["%" + re.sub(r"([%_\\])", r"\\\1", query) + "%"] * 2  # % and _ are plain characters
         if roles:  # verdicts without a role type count as "other"
             where.append(f"COALESCE(json_extract(c.payload, '$.role_type'), 'other') "
                          f"IN ({','.join('?' * len(roles))})")
