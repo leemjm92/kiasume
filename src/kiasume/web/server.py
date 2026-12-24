@@ -33,7 +33,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import applications, manual, onboard, resume, tailor, tracker, users
+from .. import applications, capture_import, manual, onboard, resume, tailor, tracker, users
 from ..config import ROOT, load_config, resolve
 from ..linkedin_session import STATE_KEY, lock_path
 from ..locks import PidLock, classify_lock, fetch_lock, other_processes
@@ -167,6 +167,11 @@ class AppliedBody(BaseModel):
 class ManualBody(BaseModel):
     url: str = ""
     text: str = ""
+    fetch: bool = True  # False from the browser extension: the text is the page, don't fetch the link
+
+
+class CaptureImportBody(BaseModel):
+    zip_base64: str
 
 
 class LoginBody(BaseModel):
@@ -768,7 +773,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
             job.emit({"type": "start", "done": 0, "total": 2})
             st = Store(db_path)
             try:
-                out = manual.add_posting(cfg, st, m.id, body.url, body.text, emit=job.emit)
+                out = manual.add_posting(cfg, st, m.id, body.url, body.text, emit=job.emit, fetch_link=body.fetch)
                 job.emit({"type": "added", "done": 1, "total": 2, **out})
                 ranked = st.db.execute("SELECT 1 FROM rankings WHERE user_id = ? AND job_id = ?", (m.id, out["id"])).fetchone()
                 if not ranked and Path(m.cfg["classifier"]["profile"]).exists():
@@ -786,6 +791,36 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
             return out
 
         return jobs.start_job("add", run, meta={"key": m.id}).snapshot(include_items=False)
+
+    @app.post("/api/postings/import")
+    def import_capture(body: CaptureImportBody, m: Me = Depends(me)) -> dict[str, Any]:
+        """Import the browser extension's export zip (base64): stores each captured LinkedIn posting
+        unless it is already there, no Claude parse, then ranks the new ones for you. Its items:
+        failed, added {id, existing}, ranking, ranked {fit, score} (or rank_failed); the result is
+        the summary (capture_import.import_export)."""
+        if len(body.zip_base64) > capture_import.MAX_ZIP_BYTES * 4 // 3 + 4:
+            raise HTTPException(413, f"zip over {capture_import.MAX_ZIP_BYTES // (1024 * 1024)} MB")
+        try:
+            data = base64.b64decode(body.zip_base64, validate=True)
+        except ValueError as e:
+            raise HTTPException(400, "send the zip base64-encoded") from e
+        try:
+            capture_import.read_export(data)  # a bad file is refused now, not as a failed job
+        except capture_import.CaptureError as e:
+            raise HTTPException(400, str(e)) from e
+        if (existing := jobs.running("import", m.id)) is not None:
+            return existing.snapshot(include_items=False)
+        can_rank = Path(m.cfg["classifier"]["profile"]).exists()
+
+        def run(job: jobs.Job) -> Any:
+            st = Store(db_path)
+            try:
+                rank = (lambda job_id: classify_one(cfg, st, m.id, job_id)) if can_rank else None
+                return capture_import.import_export(st, m.id, data, rank, emit=job.emit, should_stop=job.cancelled)
+            finally:
+                st.close()
+
+        return jobs.start_job("import", run, meta={"key": m.id}).snapshot(include_items=False)
 
     def key(m: Me, job_id: str) -> str:
         return f"{m.id}:{job_id}"

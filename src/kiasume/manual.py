@@ -7,6 +7,8 @@
 2. Claude (`claude -p`, [manual_posting] in config.toml, default the classifier's model) reads
    the page and/or the pasted text - untrusted data inside tags - into title, company, location,
    description, posted / closing date and salary.
+   The browser extension (extension/) sends the page it is showing as the text, with
+   fetch_link=False: the link is stored but never fetched, since the browser already read it.
 3. Saved as source "manual" (native id: a hash of the canonical URL, else of the text), with
    meta.added_by. If the posting is already stored (same id, same URL, or same company + title,
    from any source) nothing is inserted and the existing one is used instead.
@@ -166,7 +168,7 @@ def parse(cfg: dict[str, Any], page: str | None, pasted: str | None, url: str | 
     return out
 
 
-def build_job(parsed: dict[str, Any], url: str | None, text: str | None, user: str) -> Job:
+def build_job(parsed: dict[str, Any], url: str | None, text: str | None, user: str, via: str | None = None) -> Job:
     key = url or re.sub(r"\s+", " ", (text or "").strip().lower())
     salary = (parsed.get("salary_min") or None, parsed.get("salary_max") or None)
     return Job(
@@ -181,27 +183,30 @@ def build_job(parsed: dict[str, Any], url: str | None, text: str | None, user: s
         salary_min=salary[0], salary_max=salary[1],
         salary_period=(parsed.get("salary_period") or None) if any(salary) else None,
         meta={"added_by": user, "added_at": datetime.now(UTC).isoformat(timespec="seconds"),
-              "closes": _iso(parsed.get("closing_date", "")), "via": "link" if url and not text else
-              "text" if not url else "link and text"},
+              "closes": _iso(parsed.get("closing_date", "")), "via": via or ("link" if url and not text else
+                                                               "text" if not url else "link and text")},
     )
 
 
 def add_posting(cfg: dict[str, Any], store: Store, user: str, url: str | None, text: str | None,
                 emit: Callable[[dict[str, Any]], None] = lambda e: None,
                 call: Callable[..., dict[str, Any]] | None = None,
-                client: PoliteClient | None = None) -> dict[str, Any]:
-    """Store the posting (or find it already stored). Returns {"id", "existing", "title"}."""
+                client: PoliteClient | None = None, fetch_link: bool = True) -> dict[str, Any]:
+    """Store the posting (or find it already stored). Returns {"id", "existing", "title"}.
+    fetch_link=False (the browser extension): the text is the page itself, so the link is only stored."""
     url = canonical_url(url) if url and url.strip() else None
     text = text.strip() if text and text.strip() else None
     if not url and not text:
         raise ManualError("Paste a link or the posting's text.")
+    if not fetch_link and not text:
+        raise ManualError("The extension sent no posting text: select the posting's text on the page and try again.")
     if url:  # a link already stored (and kept): no need to fetch or parse anything
         stub = Job(source="manual", native_id=hashlib.sha256(url.encode()).hexdigest()[:16], url=url, title="")
         row = store.find_existing(stub, by_key=False)
         if row is not None and row["status"] not in _HIDDEN:
             return {"id": row["id"], "existing": True, "title": row["title"]}
     page = None
-    if url:
+    if url and fetch_link:
         emit({"type": "fetching", "url": url})
         try:
             page = fetch(cfg, store, url, client)
@@ -210,7 +215,7 @@ def add_posting(cfg: dict[str, Any], store: Store, user: str, url: str | None, t
                 raise
             # The pasted text is enough on its own.
     emit({"type": "parsing"})
-    job = build_job(parse(cfg, page, text, url, call), url, text, user)
+    job = build_job(parse(cfg, page, text, url, call), url, text, user, via=None if fetch_link else "browser")
     if (row := store.find_existing(job)) is not None:
         if row["status"] in _HIDDEN:
             # Seen in a listing but dropped by the title rules (or never fetched): you want it, so it
