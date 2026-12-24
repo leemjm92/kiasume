@@ -1,6 +1,7 @@
 import copy
 import datetime
 import json
+import threading
 import time
 from pathlib import Path, PurePosixPath
 
@@ -457,3 +458,19 @@ def test_search_takes_percent_and_underscore_literally(env):
     assert found("100%") == found("%") == ["mcf:0"]
     assert found("_") == found("\\") == ["mcf:2"]
     assert len(found("acme")) == 3
+
+
+def test_running_jobs_are_never_evicted(monkeypatch):
+    monkeypatch.setattr(web_jobs, "_JOBS", type(web_jobs._JOBS)())
+    go = threading.Event()
+    waiting = [web_jobs.start_job("draft", lambda job: go.wait(10), meta={"key": i}) for i in range(web_jobs.MAX_JOBS + 5)]
+    try:
+        assert all(web_jobs.running("draft", i) is job for i, job in enumerate(waiting))
+    finally:
+        go.set()
+    for _ in range(200):
+        if all(j.status == "done" for j in waiting):
+            break
+        time.sleep(0.01)
+    last = web_jobs.start_job("draft", lambda job: None)
+    assert len(web_jobs._JOBS) == web_jobs.MAX_JOBS and web_jobs.get_job(last.id) is last

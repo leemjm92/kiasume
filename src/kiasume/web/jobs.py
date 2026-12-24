@@ -84,8 +84,10 @@ def start_job(kind: str, fn: Callable[[Job], Any], meta: dict[str, Any] | None =
     job = Job(kind, fn, meta)
     with _LOCK:
         _JOBS[job.id] = job
-        while len(_JOBS) > MAX_JOBS:
-            _JOBS.popitem(last=False)
+        # Only finished jobs make room: a running one must stay findable (or it could be started twice).
+        finished = [j.id for j in _JOBS.values() if j.status != "running"]
+        for old in finished[:max(0, len(_JOBS) - MAX_JOBS)]:
+            del _JOBS[old]
     threading.Thread(target=job._run, name=f"job-{kind}-{job.id}", daemon=True).start()
     return job
 
