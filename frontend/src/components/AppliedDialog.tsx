@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { api } from '@/lib/api'
+import { mark, unsavedNotes } from '@/lib/mark'
 import { toast } from '@/lib/toast'
 import { refreshApplications, today } from '@/lib/tracker'
 import { cn } from '@/lib/utils'
@@ -61,6 +62,7 @@ function Form({ d, onClose, onDone }: { d: PostingDetail; onClose: () => void; o
         cover_pdf_base64 = btoa(bin)
       }
       const r = await api<Result>('/api/applied', { id: d.id, on_date: date || null, note, resume, cover, cover_pdf_base64 })
+      if (unsavedNotes.has(d.id)) await mark(qc, d.id, 'applied').catch(() => {})  // the posting's own note, typed before
       refreshApplications(qc, d.id)
       if (r.snapshot_error) toast(`Recorded, but the PDFs couldn’t be saved: ${r.snapshot_error}`)
       else toast(applied ? 'Application updated; what you sent is saved' : 'Applied: it’s on the Applications tab', 'success')

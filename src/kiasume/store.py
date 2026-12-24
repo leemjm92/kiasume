@@ -230,11 +230,14 @@ class Store:
         return out[:limit] if limit else out
 
     def set_label(self, job_id: str, label: str | None, note: str | None, user: str) -> bool:
+        """note: None keeps the one already saved, "" clears it."""
         if not self.exists(job_id):
             return False
         if label:
-            self.db.execute("INSERT OR REPLACE INTO marks (user_id, job_id, label, note, at) VALUES (?,?,?,?,?)",
-                            (user, job_id, label, note, now_iso()))
+            self.db.execute("INSERT INTO marks (user_id, job_id, label, note, at) VALUES (:u, :j, :l, NULLIF(:n, ''), :at) "
+                            "ON CONFLICT(user_id, job_id) DO UPDATE SET label = :l, at = :at, "
+                            "note = CASE WHEN :n IS NULL THEN note ELSE NULLIF(:n, '') END",
+                            {"u": user, "j": job_id, "l": label, "n": note, "at": now_iso()})
             if label == "applied" and not self.events(user, job_id):
                 # Marked applied some other way than the Applied dialog (command line, keyboard):
                 # the tracker still gets the fact, dated today. Un-marking never deletes events.

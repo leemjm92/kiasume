@@ -50,7 +50,7 @@ MAX_PDF_BYTES = 10 * 1024 * 1024
 class LabelBody(BaseModel):
     id: str
     label: Literal["applied", "interested", "considering", "not_interested", "irrelevant"] | None
-    note: str | None = None
+    note: str | None = None  # None keeps the saved note, "" clears it
 
 
 class FetchBody(BaseModel):
@@ -551,9 +551,9 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
     @app.post("/api/label")
     def label(body: LabelBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
         before = s.get(body.id, m.id)
-        if not s.set_label(body.id, body.label, body.note or None, m.id):
+        if not s.set_label(body.id, body.label, body.note, m.id):
             raise HTTPException(404, f"no posting {body.id}")
-        out: dict[str, Any] = {"id": body.id, "label": body.label, "note": body.note, "draft": None}
+        out: dict[str, Any] = {"id": body.id, "label": body.label, "note": s.get(body.id, m.id)["user_note"], "draft": None}
         # Marking interested in the UI drafts the resume changes and cover letter in the background,
         # once: not when it already has a draft or one is running. Marks from the CLI never draft.
         if (auto_draft and body.label == "interested" and before["user_label"] != "interested"

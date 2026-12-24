@@ -433,3 +433,14 @@ def test_considering_is_a_label_and_a_view(env):
     assert [r["id"] for r in client.get("/api/postings?label=considering&fit=strong,maybe,no").json()] == ["mcf:0"]
     assert client.get("/api/posting", params={"id": "mcf:0"}).json()["can_draft"] is False
     assert client.post("/api/label", json={"id": "mcf:0", "label": "maybe"}).status_code == 422
+
+
+def test_marking_without_a_note_keeps_the_saved_one(env):
+    _, client = env
+    mark = lambda **body: client.post("/api/label", json={"id": "mcf:0", **body}).json()["note"]  # noqa: E731
+    saved = lambda: client.get("/api/posting", params={"id": "mcf:0"}).json()["user_note"]  # noqa: E731
+    assert mark(label="considering", note="good team") == saved() == "good team"
+    assert mark(label="interested") == saved() == "good team"  # a shortcut key or a swipe: no note sent
+    assert mark(label="interested", note="") is None and saved() is None  # cleared on purpose
+    mark(label="interested", note="again")
+    assert mark(label=None) is None and saved() is None

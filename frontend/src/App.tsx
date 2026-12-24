@@ -23,7 +23,7 @@ import { useJob } from '@/lib/jobs'
 import { mark, NOTE_ID } from '@/lib/mark'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
-import { LABELS, postingsQuery, SOURCE_SHORT, type Facets, type Filters, type Posting, type Status } from '@/lib/types'
+import { LABEL_TEXT, LABELS, postingsQuery, SOURCE_SHORT, type Facets, type Filters, type Label, type Posting, type Status } from '@/lib/types'
 
 const FILTER_KEY = 'jf-filters'
 const DEFAULT_FILTERS: Filters = { fit: ['strong', 'maybe'], roles: [], employer: 'all', source: 'all', remote: 'all', view: 'unmarked', q: '', sort: 'score', days: 'any', deadline: 'any' }
@@ -73,10 +73,8 @@ export default function App({ me }: { me: Me }) {
     if (next) setSelected(next.id)
     else setSheetOpen(false)
   }
-  async function quickMark(id: string, label: Posting['label']) {
-    setSelected(id)
-    await mark(qc, id, label, null)
-    toast(`Marked ${LABELS.find(l => l.value === label)?.text.toLowerCase()}`, 'success')
+  function quickMark(id: string, label: Label) {
+    mark(qc, id, label).then(() => toast(`Marked ${LABEL_TEXT[label].toLowerCase()}`, 'success'), () => { /* api() already toasted */ })
   }
 
   useEffect(() => {
@@ -95,7 +93,7 @@ export default function App({ me }: { me: Me }) {
         else if (l && active) {
           const id = active
           afterMark(true)
-          void mark(qc, id, l.value, null).then(() => toast(`Marked ${l.text.toLowerCase()}`, 'success'))
+          quickMark(id, l.value)
         }
       }
     }
@@ -137,7 +135,7 @@ export default function App({ me }: { me: Me }) {
           <div className="lg:max-h-[calc(100vh-6rem)] lg:overflow-auto">
             {list.error ? <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load postings" description={String(list.error)} />
               : !list.data ? <div className="flex flex-col gap-2 p-4">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-12" />)}</div>
-                : items.length ? <Queue items={items} selected={active} onMark={(id, l) => void quickMark(id, l)}
+                : items.length ? <Queue items={items} selected={active} onMark={(id, l) => { setSelected(id); quickMark(id, l) }}
                     onSelect={id => { setSelected(id); setSheetOpen(true) }} />
                   : <EmptyHint icon={InboxIcon} title="Nothing here" className="py-10"
                       description={filters.view === 'unmarked' ? 'All caught up for these filters.' : 'Try other filters.'} />}
