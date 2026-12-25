@@ -2,6 +2,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { api, ApiError, LOGGED_OUT } from './api'
+import { unsavedNotes } from './mark'
 
 export type Me = { id: string; name: string; is_admin: boolean; onboarded: boolean }
 export type Profile = { id: string; name: string; is_admin: boolean; has_password: boolean }
@@ -27,6 +28,7 @@ export function useMe() {
 
 // Switching profile: keep the `me` query (the root screen watches it), drop everyone else's data.
 function switchTo(qc: ReturnType<typeof useQueryClient>, me: Me | null) {
+  unsavedNotes.clear()
   qc.removeQueries({ predicate: q => q.queryKey[0] !== 'me' })
   qc.setQueryData(['me'], me)
 }

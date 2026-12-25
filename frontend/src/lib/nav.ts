@@ -20,5 +20,6 @@ export const applyPath = (id: string) => `/apply/${encodeURIComponent(id)}`
 
 export function applyId(path: string): string | null {
   const m = path.match(/^\/apply\/(.+)$/)
-  return m ? decodeURIComponent(m[1]) : null
+  if (!m) return null
+  try { return decodeURIComponent(m[1]) } catch { return m[1] }  // a mangled link: "no posting …", not a blank page
 }

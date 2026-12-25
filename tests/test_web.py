@@ -1,6 +1,7 @@
 import copy
 import datetime
 import json
+import threading
 import time
 from pathlib import Path, PurePosixPath
 
@@ -433,3 +434,43 @@ def test_considering_is_a_label_and_a_view(env):
     assert [r["id"] for r in client.get("/api/postings?label=considering&fit=strong,maybe,no").json()] == ["mcf:0"]
     assert client.get("/api/posting", params={"id": "mcf:0"}).json()["can_draft"] is False
     assert client.post("/api/label", json={"id": "mcf:0", "label": "maybe"}).status_code == 422
+
+
+def test_marking_without_a_note_keeps_the_saved_one(env):
+    _, client = env
+    mark = lambda **body: client.post("/api/label", json={"id": "mcf:0", **body}).json()["note"]  # noqa: E731
+    saved = lambda: client.get("/api/posting", params={"id": "mcf:0"}).json()["user_note"]  # noqa: E731
+    assert mark(label="considering", note="good team") == saved() == "good team"
+    assert mark(label="interested") == saved() == "good team"  # a shortcut key or a swipe: no note sent
+    assert mark(label="interested", note="") is None and saved() is None  # cleared on purpose
+    mark(label="interested", note="again")
+    assert mark(label=None) is None and saved() is None
+
+
+def test_search_takes_percent_and_underscore_literally(env):
+    cfg, client = env
+    store = Store(Path(cfg["run"]["db_path"]))
+    store.db.execute("UPDATE jobs SET title = 'Engineer, 100% remote' WHERE id = 'mcf:0'")
+    store.db.execute(r"UPDATE jobs SET title = 'C:\dev_ops' WHERE id = 'mcf:2'")
+    store.db.commit()
+    store.close()
+    found = lambda q: [p["id"] for p in client.get("/api/postings", params={"q": q}).json()]  # noqa: E731
+    assert found("100%") == found("%") == ["mcf:0"]
+    assert found("_") == found("\\") == ["mcf:2"]
+    assert len(found("acme")) == 3
+
+
+def test_running_jobs_are_never_evicted(monkeypatch):
+    monkeypatch.setattr(web_jobs, "_JOBS", type(web_jobs._JOBS)())
+    go = threading.Event()
+    waiting = [web_jobs.start_job("draft", lambda job: go.wait(10), meta={"key": i}) for i in range(web_jobs.MAX_JOBS + 5)]
+    try:
+        assert all(web_jobs.running("draft", i) is job for i, job in enumerate(waiting))
+    finally:
+        go.set()
+    for _ in range(200):
+        if all(j.status == "done" for j in waiting):
+            break
+        time.sleep(0.01)
+    last = web_jobs.start_job("draft", lambda job: None)
+    assert len(web_jobs._JOBS) == web_jobs.MAX_JOBS and web_jobs.get_job(last.id) is last

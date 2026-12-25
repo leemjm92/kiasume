@@ -23,7 +23,7 @@ import { useJob } from '@/lib/jobs'
 import { mark, NOTE_ID } from '@/lib/mark'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
-import { LABELS, postingsQuery, SOURCE_SHORT, type Facets, type Filters, type Posting, type Status } from '@/lib/types'
+import { LABEL_TEXT, LABELS, postingsQuery, SOURCE_SHORT, type Facets, type Filters, type Label, type Posting, type Status } from '@/lib/types'
 
 const FILTER_KEY = 'jf-filters'
 const DEFAULT_FILTERS: Filters = { fit: ['strong', 'maybe'], roles: [], employer: 'all', source: 'all', remote: 'all', view: 'unmarked', q: '', sort: 'score', days: 'any', deadline: 'any' }
@@ -48,7 +48,10 @@ export default function App({ me }: { me: Me }) {
   const [selected, setSelected] = useState<string | null>(() => linked ?? sessionStorage.getItem('jf-selected'))
   useEffect(() => { if (selected) sessionStorage.setItem('jf-selected', selected) }, [selected])
   const [sheetOpen, setSheetOpen] = useState(!!linked && !isDesktop)
-  const [resumeOpen, setResumeOpen] = useState(false)
+  // Which sheet the resume opened in stays put when the window is resized or the tablet turned: moving it
+  // between the two would drop unsaved edits.
+  const [resumeOpen, setResumeOpen] = useState<'side' | 'phone' | null>(null)
+  const [resumeDirty, setResumeDirty] = useState(false)
   const [applyFor, setApplyFor] = useState<string | null>(null)  // q: the Applied dialog for this posting
   const [added, setAdded] = useState<string | null>(isDesktop ? linked : null)  // desktop: a posting just added by hand, in a side sheet
   const [last, setLast] = useState<Progress | null>(null)
@@ -81,20 +84,24 @@ export default function App({ me }: { me: Me }) {
     if (next) setSelected(next.id)
     else setSheetOpen(false)
   }
-  async function quickMark(id: string, label: Posting['label']) {
-    setSelected(id)
-    await mark(qc, id, label, null)
-    toast(`Marked ${LABELS.find(l => l.value === label)?.text.toLowerCase()}`, 'success')
+  function quickMark(id: string, label: Label) {
+    mark(qc, id, label).then(() => toast(`Marked ${LABEL_TEXT[label].toLowerCase()}`, 'success'), () => { /* api() already toasted */ })
+  }
+  function closeResume(open: boolean) {
+    if (open || (resumeDirty && !confirm('Close without saving your resume edits?'))) return
+    setResumeDirty(false)
+    setResumeOpen(null)
   }
 
   useEffect(() => {
     if (!isDesktop) return
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement
-      if (t.closest('input, textarea, [role="combobox"], [role="listbox"], [role="dialog"]') || e.metaKey || e.ctrlKey
+      if (t.closest('input, textarea, [role="combobox"], [role="listbox"], [role="dialog"], [role="menu"]') || e.metaKey || e.ctrlKey
           || e.altKey || applyFor) return
       if (e.key === 'k') move(1)
       else if (e.key === 'j') move(-1)
+      else if (e.repeat) return  // holding a key down moves through the list, but marks only one
       else if (e.key === 'n') { e.preventDefault(); document.getElementById(NOTE_ID)?.focus() }
       else if (e.key === 'o' && active) window.open(items.find(p => p.id === active)?.url, '_blank', 'noreferrer')
       else {
@@ -103,7 +110,7 @@ export default function App({ me }: { me: Me }) {
         else if (l && active) {
           const id = active
           afterMark(true)
-          void mark(qc, id, l.value, null).then(() => toast(`Marked ${l.text.toLowerCase()}`, 'success'))
+          quickMark(id, l.value)
         }
       }
     }
@@ -127,7 +134,7 @@ export default function App({ me }: { me: Me }) {
         onClick={() => rankJob.start('/api/rank', {}).catch(() => {})}>
         <SparklesIcon />Rank{s?.pending ? <span className="tabular"> {s.pending}</span> : null}
       </BusyButton>
-      <Button variant="outline" size="lg" onClick={() => setResumeOpen(true)}><FileUserIcon />Resume</Button>
+      <Button variant="outline" size="lg" onClick={() => setResumeOpen(isDesktop ? 'side' : 'phone')}><FileUserIcon />Resume</Button>
       <AddPosting onOpen={id => { if (isDesktop) setAdded(id); else { setSelected(id); setSheetOpen(true) } }} />
     </>}>
       <div className="flex min-h-5 flex-col gap-1">
@@ -143,9 +150,9 @@ export default function App({ me }: { me: Me }) {
         <Pane title={<span className="tabular">{items.length} postings</span>} bodyClassName="p-0"
           className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)]" >
           <div className="lg:max-h-[calc(100vh-6rem)] lg:overflow-auto">
-            {list.error ? <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load postings" description={String(list.error)} />
+            {list.error && !list.data ? <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load postings" description={String(list.error)} />
               : !list.data ? <div className="flex flex-col gap-2 p-4">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-12" />)}</div>
-                : items.length ? <Queue items={items} selected={active} onMark={(id, l) => void quickMark(id, l)}
+                : items.length ? <Queue items={items} selected={active} onMark={(id, l) => { setSelected(id); quickMark(id, l) }}
                     onSelect={id => { setSelected(id); setSheetOpen(true) }} />
                   : <EmptyHint icon={InboxIcon} title="Nothing here" className="py-10"
                       description={filters.view === 'unmarked' ? 'All caught up for these filters.' : 'Try other filters.'} />}
@@ -157,23 +164,24 @@ export default function App({ me }: { me: Me }) {
 
         {isDesktop && (
           <Pane className="min-h-[60vh]" bodyClassName="p-5">
-            {active ? <Detail key={active} id={active} onMarked={afterMark} sticky={false} />
+            {/* Working in it (say, typing a note) selects it, so a better match arriving on top doesn't replace it. */}
+            {active ? <div onFocus={() => setSelected(active)}><Detail key={active} id={active} onMarked={afterMark} sticky={false} /></div>
               : <EmptyHint icon={InboxIcon} title="Pick a posting" />}
           </Pane>
         )}
       </div>
 
       {/* The master resume; per-posting tailored copies live in each posting's drafts. */}
-      {isDesktop ? (
-        <Sheet open={resumeOpen} onOpenChange={setResumeOpen}>
-          <SheetContent side="right" className="flex flex-col gap-0 p-5 pt-10 data-[side=right]:w-[min(1400px,96vw)] data-[side=right]:sm:max-w-none">
+      {(resumeOpen ?? (isDesktop ? 'side' : 'phone')) === 'side' ? (
+        <Sheet open={!!resumeOpen} onOpenChange={closeResume}>
+          <SheetContent side="right" className="flex overflow-auto flex-col gap-0 p-5 pt-10 data-[side=right]:w-[min(1400px,96vw)] data-[side=right]:sm:max-w-none">
             <SheetHeader className="p-0 pb-2"><SheetTitle>Your resume</SheetTitle></SheetHeader>
-            {resumeOpen && <ResumeEditor className="flex-1" />}
+            {resumeOpen && <ResumeEditor className="flex-1" onDirty={setResumeDirty} />}
           </SheetContent>
         </Sheet>
       ) : (
-        <PhoneSheet open={resumeOpen} onOpenChange={setResumeOpen} title="Your resume" bodyClassName="pt-0">
-          {resumeOpen && <ResumeEditor />}
+        <PhoneSheet open={!!resumeOpen} onOpenChange={closeResume} title="Your resume" bodyClassName="pt-0">
+          {resumeOpen && <ResumeEditor onDirty={setResumeDirty} />}
         </PhoneSheet>
       )}
 

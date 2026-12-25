@@ -7,14 +7,15 @@ import { AppliedDialog } from '@/components/AppliedDialog'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Textarea } from '@/components/ui/textarea'
-import { mark, NOTE_ID } from '@/lib/mark'
+import { mark, NOTE_ID, unsavedNotes } from '@/lib/mark'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { LABELS, type Label, type PostingDetail } from '@/lib/types'
 
 export function MarkBar({ d, onMarked, sticky }: { d: PostingDetail; onMarked: (next: boolean) => void; sticky: boolean }) {
   const qc = useQueryClient()
-  const [note, setNote] = useState(d.user_note ?? '')
+  const [note, setNoteText] = useState(unsavedNotes.get(d.id) ?? d.user_note ?? '')
+  const setNote = (text: string) => { unsavedNotes.set(d.id, text); setNoteText(text) }
   const [saving, setSaving] = useState(false)
   const [applying, setApplying] = useState(false)
 
@@ -25,10 +26,11 @@ export function MarkBar({ d, onMarked, sticky }: { d: PostingDetail; onMarked: (
         && !confirm('Un-mark applied? The application’s timeline stays on the Applications tab.')) return
     setSaving(true)
     try {
-      await mark(qc, d.id, clear ? null : label, note.trim() || null)
+      if (clear && note.trim()) unsavedNotes.set(d.id, note)  // the note goes with the mark; keep it for the next one
+      await mark(qc, d.id, clear ? null : label, note)
       if (!clear) toast(`Marked ${LABELS.find(l => l.value === label)?.text.toLowerCase()}`, 'success')
       onMarked(!clear)
-    } finally {
+    } catch { /* api() already toasted */ } finally {
       setSaving(false)
     }
   }
@@ -48,7 +50,7 @@ export function MarkBar({ d, onMarked, sticky }: { d: PostingDetail; onMarked: (
       <Textarea id={NOTE_ID} value={note} onChange={e => setNote(e.target.value)} rows={sticky ? 1 : 2}
         placeholder="Note (optional): why, so the classifier learns your taste"
         className="min-h-0 resize-none text-base md:text-sm" onBlur={() => {
-          if (d.user_label && note.trim() !== (d.user_note ?? '')) void mark(qc, d.id, d.user_label, note.trim() || null)
+          if (d.user_label && note.trim() !== (d.user_note ?? '')) mark(qc, d.id, d.user_label, note).catch(() => {})
         }} />
       <AppliedDialog id={d.id} open={applying} onOpenChange={setApplying} onDone={() => onMarked(true)} />
     </section>

@@ -50,7 +50,7 @@ MAX_PDF_BYTES = 10 * 1024 * 1024
 class LabelBody(BaseModel):
     id: str
     label: Literal["applied", "interested", "considering", "not_interested", "irrelevant"] | None
-    note: str | None = None
+    note: str | None = None  # None keeps the saved note, "" clears it
 
 
 class FetchBody(BaseModel):
@@ -556,9 +556,9 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
     @app.post("/api/label")
     def label(body: LabelBody, m: Me = Depends(me), s: Store = Depends(store)) -> dict[str, Any]:
         before = s.get(body.id, m.id)
-        if not s.set_label(body.id, body.label, body.note or None, m.id):
+        if not s.set_label(body.id, body.label, body.note, m.id):
             raise HTTPException(404, f"no posting {body.id}")
-        out: dict[str, Any] = {"id": body.id, "label": body.label, "note": body.note, "draft": None}
+        out: dict[str, Any] = {"id": body.id, "label": body.label, "note": s.get(body.id, m.id)["user_note"], "draft": None}
         # Marking interested in the UI drafts the resume changes and cover letter in the background,
         # once: not when it already has a draft or one is running. Marks from the CLI never draft.
         if (auto_draft and body.label == "interested" and before["user_label"] != "interested"
@@ -571,6 +571,12 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         return s.facets(m.id)
 
     # -- the tracker: your applications' timelines (tracker.py) --------------------------------------
+
+    def event_date(d: datetime.date | None) -> datetime.date:
+        try:
+            return tracker.check_date(d or tracker.today())
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
 
     def one_application(m: Me, s: Store, job_id: str) -> dict[str, Any] | None:
         return next((a for a in tracker.applications(cfg, s, m.id) if a["id"] == job_id), None)
@@ -592,7 +598,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
             raise HTTPException(409, "this application already has its applied date; edit that one")
         if body.stage != "applied" and not has_applied:
             raise HTTPException(409, "log the application first (Applied)")
-        on = (body.on_date or tracker.today()).isoformat()
+        on = event_date(body.on_date).isoformat()
         event_id = s.add_event(m.id, body.id, body.stage, on, (body.note or "").strip() or None)
         tracker.renumber(s, m.id, body.id)
         return {"event_id": event_id, "application": one_application(m, s, body.id)}
@@ -608,7 +614,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
         if body.stage:
             fields["stage"] = body.stage
         if body.on_date:
-            fields["on_date"] = body.on_date.isoformat()
+            fields["on_date"] = event_date(body.on_date).isoformat()
         if body.note is not None:
             fields["note"] = body.note.strip() or None
         s.update_event(m.id, body.event_id, **fields)
@@ -637,7 +643,7 @@ def create_app(cfg: dict[str, Any] | None = None, token: str | None = None) -> F
                 raise HTTPException(413, "PDF over 10 MB")
             if not pdf.startswith(b"%PDF"):
                 raise HTTPException(400, "that isn't a PDF")
-        on = (body.on_date or tracker.today()).isoformat()
+        on = event_date(body.on_date).isoformat()
         note = (body.note or "").strip() or None
         existing = next((e for e in s.events(m.id, body.id) if e["stage"] == "applied"), None)
         if existing:

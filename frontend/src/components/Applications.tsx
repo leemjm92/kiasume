@@ -49,7 +49,7 @@ function Pipeline() {
   const q = useQuery({ queryKey: ['applications'], queryFn: () => api<Application[]>('/api/applications') })
   const isDesktop = useIsDesktop()
   const [open, setOpen] = useState<string | null>(null)
-  if (q.error) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load your applications" description={String(q.error)} />
+  if (q.error && !q.data) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load your applications" description={String(q.error)} />
   if (!q.data) return <div className="flex flex-col gap-2">{[0, 1, 2].map(i => <Skeleton key={i} className="h-16" />)}</div>
   if (!q.data.length) {
     return <EmptyHint icon={SendHorizontalIcon} title="No applications yet" className="py-12"
@@ -83,7 +83,7 @@ function Pipeline() {
     <div className="grid grid-cols-[minmax(0,380px)_minmax(0,1fr)] items-start gap-4 2xl:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
       <div className="sticky top-4 max-h-[calc(100vh-2rem)] overflow-auto">{list}</div>
       {chosen && (
-        <Pane title={<span className="flex flex-col gap-0.5 whitespace-normal">
+        <Pane title={<span className="flex flex-col gap-0.5 whitespace-normal wrap-anywhere">
           <span className="text-base leading-snug">{chosen.title}</span>
           <span className="text-xs font-normal text-muted-foreground">{chosen.company ?? '?'} · {SOURCE_SHORT[chosen.source] ?? chosen.source}</span>
         </span>}
@@ -114,13 +114,13 @@ type Editing = { mode: 'add'; stage: Stage } | { mode: 'edit'; event: AppEvent }
 
 // inline (phones): the row opens in place. Otherwise the open row is highlighted and shown on the right.
 function Row({ a, open, inline, onToggle }: { a: Application; open: boolean; inline: boolean; onToggle: () => void }) {
-  const since = a.days_since === 0 ? 'today' : `${a.days_since} d ago`
+  const since = a.days_since === 0 ? 'today' : a.days_since < 0 ? shortDate(a.last_date) : `${a.days_since} d ago`
   return (
     <li className={cn('flex flex-col', a.follow_up && 'border-l-4 border-l-unsure')}>
       <button type="button" onClick={onToggle} aria-expanded={inline ? open : undefined} aria-current={!inline && open ? 'true' : undefined}
         className={cn('flex min-h-16 w-full items-start gap-3 px-4 py-3 text-left', !inline && open ? 'bg-accent' : 'hover:bg-accent/50')}>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium leading-snug">{a.title}</span>
+          <span className="block text-sm font-medium leading-snug wrap-anywhere">{a.title}</span>
           <span className="block truncate text-xs text-muted-foreground">
             {a.company ?? '?'} · {SOURCE_SHORT[a.source] ?? a.source}
           </span>
@@ -166,7 +166,7 @@ function Body({ a }: { a: Application }) {
         {[...a.events].reverse().map(e => (
           <li key={e.id} className="flex items-start gap-3 border-l-2 py-1.5 pl-3">
             <span className="tabular w-14 shrink-0 text-xs text-muted-foreground">{shortDate(e.on_date)}</span>
-            <span className="min-w-0 flex-1 text-sm">
+            <span className="min-w-0 flex-1 text-sm wrap-anywhere">
               {eventText(e)}
               {e.note && <span className="block text-xs text-muted-foreground">{e.note}</span>}
             </span>
@@ -196,6 +196,7 @@ function EventDialog({ a, editing, onClose }: { a: Application; editing: Editing
   const [saving, setSaving] = useState(false)
 
   async function run(path: string, body: unknown, done: string) {
+    if (!date) { toast('Enter the full date'); return }  // empty while half typed
     setSaving(true)
     try {
       await api(path, body)
@@ -205,8 +206,8 @@ function EventDialog({ a, editing, onClose }: { a: Application; editing: Editing
     } catch { /* api() already toasted */ } finally { setSaving(false) }
   }
   const save = () => ev
-    ? run('/api/applications/event/edit', { event_id: ev.id, stage: ev.stage === 'applied' ? null : stage, on_date: date || null, note }, 'Saved')
-    : run('/api/applications/event', { id: a.id, stage, on_date: date || null, note }, `Logged: ${STAGE_TEXT[stage].toLowerCase()}`)
+    ? run('/api/applications/event/edit', { event_id: ev.id, stage: ev.stage === 'applied' ? null : stage, on_date: date, note }, 'Saved')
+    : run('/api/applications/event', { id: a.id, stage, on_date: date, note }, `Logged: ${STAGE_TEXT[stage].toLowerCase()}`)
   const remove = () => {
     if (ev && confirm(`Delete “${eventText(ev)}” from this timeline?`)) void run('/api/applications/event/delete', { event_id: ev.id }, 'Deleted')
   }
@@ -216,7 +217,7 @@ function EventDialog({ a, editing, onClose }: { a: Application; editing: Editing
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{ev ? 'Edit event' : STAGE_TEXT[stage]}</DialogTitle>
-          <DialogDescription className="line-clamp-2">{a.title}{a.company ? ` · ${a.company}` : ''}</DialogDescription>
+          <DialogDescription className="line-clamp-2 wrap-anywhere">{a.title}{a.company ? ` · ${a.company}` : ''}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
           {(!ev || ev.stage !== 'applied') && (
