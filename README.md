@@ -254,6 +254,9 @@ starts it.
   (about a minute, macOS / Linux). It never touches `data/`, job sites or the real `claude`. By hand
   only, not in CI; what it checks is in `e2e/bombadil/kiasume.bombadil.ts`.
 - Frontend dev: `cd frontend && npm run dev` proxies `/api` to a running `kiasume ui`.
+- Checks: CI runs the tests and installers on Linux and Windows. On a Mac, `git config core.hooksPath
+  .githooks` once, and each `git push` first runs `scripts/check.sh` (tests and the frontend build)
+  on the commits it sends, in a temporary worktree; `git push --no-verify` skips it.
 
 **Browser extension.** `extension/` is a Chrome extension that does Add posting from the page
 you are looking at, LinkedIn included. Load it once: `chrome://extensions` → Developer mode →

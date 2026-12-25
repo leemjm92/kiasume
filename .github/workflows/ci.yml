@@ -1,4 +1,6 @@
-# Tests, the installers and the background jobs on Linux, macOS and Windows.
+# Tests, the installers and the background jobs on Linux and Windows. macOS is checked locally, before
+# each push, by .githooks/pre-push (scripts/check.sh): GitHub's macOS runners kept getting cancelled
+# after waiting 20 minutes for a machine, before a single step ran.
 name: CI
 
 # Once per change: pull requests, and main after a merge. (Running on every push as well doubled each
@@ -19,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -45,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
