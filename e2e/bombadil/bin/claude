@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""A stand-in for `claude -p` (see ../serve.py): answers each JSON schema the app sends with made-up
+data after a short wait, and now and then fails, so the error states are reached too."""
+import json
+import os
+import random
+import re
+import sys
+import time
+
+args = sys.argv[1:]
+schema = json.loads(args[args.index("--json-schema") + 1])
+want = set(schema["properties"])
+text = sys.stdin.read()
+time.sleep(random.uniform(0.2, 1.5))
+if random.random() < float(os.environ.get("FAKE_CLAUDE_FAILS", "0.08")):
+    sys.exit("fake claude: a made-up failure")
+
+LETTER = """Harbour Example Pte Ltd
+
+**Subject: Application for Engineer**
+
+Dear hiring team,
+
+I would like to apply for this role. I built a deploy pipeline that serves 40 teams.
+
+- Python and SQL every day
+- Workshops for new users
+
+How does the team measure success?
+
+Yours sincerely,
+Alex Tan"""
+
+
+def change(ref, action, field="", original="", new="", risk="safe"):
+    return {"ref": ref, "action": action, "field": field, "original": original, "text": new, "risk": risk,
+            "why": "The posting asks for this."}
+
+
+CHANGES = [
+    change("basics", "set_field", "headline", "", "Platform engineer"),
+    change("experience.1", "replace", "", "Built a deploy pipeline serving 40 teams", "Built and ran a deploy pipeline for 40 teams"),
+    change("experience.1", "insert_after", "", "Ran workshops & demos", "Wrote the runbooks for 3 services", "stretch"),
+    change("experience.1", "delete", "", "Ran workshops & demos"),
+    change("experience.2", "hide"),
+    change("skills.1", "set_field", "keywords", "", "Python, SQL, FastAPI"),
+    change("projects", "add_item", "", "projects.1", "Side project | Lead | 2024\n- Served 20 users"),
+    change("layout", "order_sections", "", "", "skills, experience, projects"),
+    change("experience.1", "replace", "", "A line that is not there", "Never applies"),
+]
+
+
+def changes():
+    return random.sample(CHANGES, random.randint(1, 6))
+
+
+def answer():
+    if "is_posting" in want:
+        pasted = re.search(r"<(?:pasted|page[^>]*)>\n(.*?)\n</", text, re.S)
+        body = pasted.group(1) if pasted else ""
+        return {"is_posting": len(body) > 3, "title": body.strip().splitlines()[0][:120] if body.strip() else "",
+                "company": "Pasted Example", "location": "Singapore", "description": body, "posted_date": "",
+                "closing_date": "", "salary_min": 0, "salary_max": 0, "salary_period": ""}
+    if "swe_depth_required" in want:
+        score = random.randint(0, 100)
+        fit = "strong" if score >= 75 else "maybe" if score >= 50 else "weak" if score >= 25 else "no"
+        return {"summary": "A made-up role.", "reasons": ["Uses Python"], "gaps": ["Kafka"], "red_flags": [],
+                "role_type": random.choice(["ai_engineering", "data", "software_engineering", "other"]),
+                "seniority_match": "match", "swe_depth_required": "medium", "remote_eligibility": "not_remote",
+                "interest_signals": [], "score": score, "fit": fit}
+    if "profile_md" in want:
+        return {"profile_md": f"# Candidate profile\n\nWants data roles (draft {random.randint(1, 9999)}).",
+                "queries": ["data analyst", "bi analyst"], "title_include": ["analy"], "title_exclude": ["intern"],
+                "companies": [{"name": "Board Example", "ats": "greenhouse", "slug": "board-example"}],
+                "notes": "Check the salary line."}
+    if "experience" in want:
+        blank = {k: [] if v.get("type") == "array" else "" for k, v in schema["properties"].items()}
+        return {**blank, "name": "Sam Lim", "email": "sam@example.com", "summary": "Data analyst, 4 years.",
+                "experience": [{"company": "Harbour Example", "position": "Analyst", "location": "Singapore",
+                                "period": "2021 - Present", "intro": "", "bullets": ["Built weekly dashboards"]}],
+                "skills": [{"name": "Tools", "keywords": ["SQL", "Excel"]}]}
+    if "requirements" in want:
+        return {"requirements": [{"requirement": "Python", "evidence": "Pipeline", "match": "strong"}],
+                "resume_changes": changes(), "other_suggestions": ["Add a link"], "cover_letter": LETTER,
+                "honest_gaps": ["Kafka"], "to_confirm": ["The address"], "web_facts": []}
+    if "reply" in want:
+        return {"resume_changes": changes(),
+                "cover_letter": random.choice(["", LETTER.replace("every day", "daily")]),
+                "answers": random.choice(["", "**1. Why us?**\n\nThe work fits what I do."]),
+                "reply": "Reworded two lines.", "web_facts": [],
+                "style_notes": random.choice([[], [{"scope": "both", "note": "Prefer short sentences"}]])}
+    sys.exit(f"fake claude: no answer for a schema with {sorted(want)}")
+
+
+print(json.dumps({"is_error": False, "result": "", "structured_output": answer()}))
