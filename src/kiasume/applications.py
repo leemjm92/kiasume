@@ -45,6 +45,7 @@ from . import resume as resume_mod
 from . import tailor
 from .classify import ClassifyError, run_claude_cli
 from .config import resolve
+from .resume import LOCK
 from .store import Store
 
 ELIGIBLE_LABELS = ("applied", "interested")
@@ -269,14 +270,16 @@ def tailored_path(cfg: dict[str, Any], job_id: str) -> Path:
 
 
 def _read(path: Path, default: Any) -> Any:
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
+    with LOCK:
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
 
 
 def _write(path: Path, data: Any, backup: bool = False) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if backup and path.exists():
-        path.replace(path.with_name(f"{path.stem}.{datetime.now():%Y%m%d-%H%M%S}.bak{path.suffix}"))
-    path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    with LOCK:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if backup and path.exists():
+            path.replace(path.with_name(f"{path.stem}.{datetime.now():%Y%m%d-%H%M%S}.bak{path.suffix}"))
+        path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
 
 
 def load_changes(cfg: dict[str, Any], job_id: str) -> list[dict[str, Any]]:
@@ -302,7 +305,8 @@ def load_session(cfg: dict[str, Any], job_id: str) -> dict[str, Any] | None:
 def working_copy(cfg: dict[str, Any], job_id: str) -> dict[str, Any]:
     """This posting's resume; the master until the posting has its own copy."""
     path = tailored_path(cfg, job_id)
-    return resume_mod.load(path if path.exists() else resume_mod.master_path(cfg))
+    with LOCK:
+        return resume_mod.load(path if path.exists() else resume_mod.master_path(cfg))
 
 
 def list_files(cfg: dict[str, Any], job_id: str) -> dict[str, str]:
@@ -449,6 +453,15 @@ def _intake(raw: list[dict[str, Any]], working: dict[str, Any], sources: list[st
     return changes
 
 
+def _still_open(cfg: dict[str, Any], job_id: str, before: list[dict[str, Any]],
+                new: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Claude's new changes without those you accepted or rejected while it worked (`before`: what was
+    pending when it started)."""
+    waiting = {c["id"] for c in load_changes(cfg, job_id)}
+    decided = [c for c in before if c["id"] not in waiting]
+    return [c for c in new if not any(tailor.same_place(c, d) for d in decided)]
+
+
 def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -504,7 +517,7 @@ def draft_application(cfg: dict[str, Any], store: Store, job_id: str, force: boo
     if not force and row["user_label"] not in ELIGIBLE_LABELS:
         raise ValueError(f"{job_id} is marked {row['user_label'] or 'nothing'}; mark it applied or interested first")
     acfg = cfg.get("applications", {})
-    working = working_copy(cfg, job_id)
+    working, pending = working_copy(cfg, job_id), load_changes(cfg, job_id)
     model, effort = acfg.get("model", "claude-opus-5-5"), acfg.get("effort", "high")
     system = system_prompt(cfg, working, load_extra(cfg, job_id))
     session_id = str(uuid.uuid4())
@@ -525,9 +538,11 @@ def draft_application(cfg: dict[str, Any], store: Store, job_id: str, force: boo
         path.write_text(text, encoding="utf-8")
     if (out / "cover-letter.proposed.md").exists():  # a new draft's letter replaces any waiting proposal
         (out / "cover-letter.proposed.md").replace(out / f"cover-letter.{datetime.now():%Y%m%d-%H%M%S}.rejected.md")
-    if not tailored_path(cfg, job_id).exists():
-        resume_mod.save(tailored_path(cfg, job_id), working)
-    _write(out / CHANGES, changes, backup=True)
+    with LOCK:
+        if not tailored_path(cfg, job_id).exists():
+            resume_mod.save(tailored_path(cfg, job_id), working)
+        changes = _still_open(cfg, job_id, pending, changes)
+        _write(out / CHANGES, changes, backup=True)
     _write(out / SESSION, {"session_id": session_id, "system": system, "model": model, "effort": effort,
                            "started": _now(), "turns": [{"role": "draft", "at": _now(), "changes": len(changes)}]},
            backup=True)
@@ -641,10 +656,12 @@ def revise_application(cfg: dict[str, Any], store: Store, job_id: str, instructi
     sources = _sources(cfg, job_id, row, working)
     new = _intake(result["resume_changes"], working, sources)
     out = app_dir(cfg, job_id)
-    if not tailored_path(cfg, job_id).exists():
-        resume_mod.save(tailored_path(cfg, job_id), working)
-    _write(out / CHANGES, new, backup=True)
-    save_comments(cfg, job_id, [])
+    with LOCK:  # what you did while Claude worked stands: changes you decided don't come back, new comments stay
+        if not tailored_path(cfg, job_id).exists():
+            resume_mod.save(tailored_path(cfg, job_id), working)
+        new = _still_open(cfg, job_id, changes, new)
+        _write(out / CHANGES, new, backup=True)
+        save_comments(cfg, job_id, [c for c in load_comments(cfg, job_id) if c not in comments])
     letter, answers = result["cover_letter"].strip(), result.get("answers", "").strip()
     for doc, text in ((LETTER_REF, letter), (ANSWERS_REF, answers)):
         if text:  # proposed: shown as changes over the current version until you accept or reject it
@@ -654,7 +671,8 @@ def revise_application(cfg: dict[str, Any], store: Store, job_id: str, instructi
     notes = [{"id": uuid.uuid4().hex[:8], "scope": n["scope"], "note": n["note"].strip()}
              for n in result.get("style_notes", []) if n["note"].strip() and n["note"].strip() not in known]
     if notes:
-        save_style_notes(cfg, job_id, [*load_style_notes(cfg, job_id), *notes])
+        with LOCK:
+            save_style_notes(cfg, job_id, [*load_style_notes(cfg, job_id), *notes])
     session["turns"] = [*session.get("turns", []),
                         {"role": "you", "at": _now(), "comments": comments, "instruction": instruction.strip()},
                         {"role": "claude", "at": _now(), "reply": result["reply"], "changes": len(new),

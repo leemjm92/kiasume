@@ -18,9 +18,11 @@ from __future__ import annotations
 import base64
 import html
 import json
+import logging
 import os
 import re
 import sys
+import threading
 from datetime import datetime
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
@@ -29,6 +31,8 @@ from pathlib import Path
 from typing import Any
 
 from .config import resolve
+
+log = logging.getLogger(__name__)
 
 ASSETS = Path(__file__).parent / "resume_assets"
 DEFAULT_ORDER = ["profiles", "summary", "education", "experience", "projects", "volunteer", "references",
@@ -39,6 +43,10 @@ TITLE_FIELDS = ("company", "school", "name", "title", "network", "organization",
 SUBTITLE_FIELDS = ("position", "area", "degree", "issuer", "awarder", "publisher", "username", "fluency",
                    "description_short", "location")
 PAGES = ("a4", "free")
+
+# The UI answers requests on many threads. Resume and application files are read and written under this
+# lock, and a read-change-write holds it throughout, or two quick clicks would undo each other.
+LOCK = threading.RLock()
 
 
 # -- files -------------------------------------------------------------------------------------
@@ -52,21 +60,23 @@ def photo_path(cfg: dict[str, Any]) -> Path:
 
 
 def load(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8"))
+    with LOCK:
+        return json.loads(path.read_text(encoding="utf-8"))
 
 
 def save(path: Path, data: dict[str, Any], keep: int = 20) -> None:
     """Write, keeping the previous version in <dir>/resume-history/ (the newest `keep`)."""
     if not isinstance(data.get("sections"), dict) or not isinstance(data.get("basics"), dict):
         raise ValueError("not a Reactive Resume JSON (needs basics and sections)")
-    if path.exists():
-        hist = path.parent / f"{path.stem}-history"
-        hist.mkdir(exist_ok=True)
-        path.replace(hist / f"{path.stem}.{datetime.now():%Y%m%d-%H%M%S-%f}.json")
-        for old in sorted(hist.glob(f"{path.stem}.*.json"))[:-keep]:
-            old.unlink()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    with LOCK:
+        if path.exists():
+            hist = path.parent / f"{path.stem}-history"
+            hist.mkdir(exist_ok=True)
+            path.replace(hist / f"{path.stem}.{datetime.now():%Y%m%d-%H%M%S-%f}.json")
+            for old in sorted(hist.glob(f"{path.stem}.*.json"))[:-keep]:
+                old.unlink()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 # -- rich text -------------------------------------------------------------------------------------
@@ -561,13 +571,22 @@ def _chrome() -> Path:
 CHROME = _chrome()
 
 
+class NoChrome(RuntimeError):
+    """No browser to print with; the message is shown to the user."""
+
+
 def render_pdf(html_text: str, page: str = "a4") -> bytes:
     """Print with the installed Google Chrome (via Playwright, no browser download); without it,
     Playwright's own Chromium (`playwright install chromium`, e.g. Linux on ARM has no Chrome)."""
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import Error, sync_playwright
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(channel="chrome" if CHROME.exists() else None, headless=True)
+        try:
+            browser = p.chromium.launch(channel="chrome" if CHROME.exists() else None, headless=True)
+        except Error as e:
+            log.warning("Chrome did not start: %s", e)
+            raise NoChrome("Google Chrome didn't start on the computer running kiasume. Install it there, or run: "
+                           "uv run playwright install chromium") from e
         try:
             tab = browser.new_page(viewport={"width": 794, "height": 1123})  # A4 at 96 dpi
             tab.set_content(html_text, wait_until="load")

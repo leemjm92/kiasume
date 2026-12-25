@@ -7,6 +7,7 @@ import {
   SaveIcon, Trash2Icon, TriangleAlertIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { EditConflict } from '@/components/EditConflict'
 import { EmptyHint } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -14,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { useAction, useEdits } from '@/hooks/use-edits'
 import { useIsDesktop } from '@/hooks/use-media-query'
 import { api } from '@/lib/api'
 import {
@@ -34,34 +36,39 @@ type Props = {
 export function ResumeEditor({ id, className, preview = true, onSaved, onDirty }: Props) {
   const q = useQuery({ queryKey: ['resume', id ?? 'master'], staleTime: Infinity,
     queryFn: () => api<Resume>(`/api/resume${id ? `?id=${encodeURIComponent(id)}` : ''}`, undefined, { retries: 0 }) })
-  if (q.error) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load the resume" description={String(q.error)} />
+  if (q.error && !q.data) return <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load the resume" description={String(q.error)} />
   if (!q.data) return <div className="flex flex-col gap-3"><Skeleton className="h-10" /><Skeleton className="h-64" /></div>
-  // Remounts when the server copy changes underneath (e.g. a change accepted on the application page).
-  return <Editor key={q.dataUpdatedAt} initial={q.data} id={id} className={className} preview={preview}
+  return <Editor key={id ?? 'master'} server={q.data} id={id} className={className} preview={preview}
     onSaved={onSaved} onDirty={onDirty} />
 }
 
-function Editor({ initial, id, className, preview, onSaved, onDirty }: Props & { initial: Resume }) {
+// Takes the server's copy when it changes underneath (e.g. a change accepted on the application page), unless
+// there are unsaved edits.
+function Editor({ server, id, className, preview, onSaved, onDirty }: Props & { server: Resume }) {
   const qc = useQueryClient()
   const isDesktop = useIsDesktop()
-  const [r, setR] = useState(initial)
-  const [saved, setSaved] = useState(initial)
+  const { value: r, setValue: setR, dirty, version, conflict, saved, reload } = useEdits(server)
+  const [saving, run] = useAction()
   const [page, setPage] = useState<Page>(() => (localStorage.getItem(PAGE_KEY) as Page | null) ?? 'a4')
   const [rev, setRev] = useState(0)
-  const dirty = r !== saved
-  useEffect(() => onDirty?.(dirty), [dirty, onDirty])
+  useEffect(() => {
+    onDirty?.(dirty)
+    return () => onDirty?.(false)
+  }, [dirty, onDirty])
   const qs = `${id ? `id=${encodeURIComponent(id)}&` : ''}page=${page}`
 
   const edit = (fn: (d: Resume) => void) => setR(prev => { const d = structuredClone(prev); fn(d); return d })
 
-  async function save() {
+  const save = () => run(async () => {
+    const queryKey = ['resume', id ?? 'master']
     await api('/api/resume/save', { id: id ?? null, resume: r })
-    setSaved(r)
-    qc.setQueryData(['resume', id ?? 'master'], r)
+    await qc.cancelQueries({ queryKey })  // a refetch from before the save would bring the old copy back
+    saved(r)
+    qc.setQueryData(queryKey, r)
     setRev(n => n + 1)
     onSaved?.()
     toast('Resume saved', 'success')
-  }
+  })
 
   function pickPage(p: string) {
     if (p !== 'a4' && p !== 'free') return
@@ -71,8 +78,9 @@ function Editor({ initial, id, className, preview, onSaved, onDirty }: Props & {
 
   const toolbar = (
     <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b bg-background/95 py-2 backdrop-blur">
-      <Button size="sm" disabled={!dirty} onClick={() => void save()}><SaveIcon />Save</Button>
+      <Button size="sm" disabled={!dirty || saving} onClick={() => void save()}><SaveIcon />Save</Button>
       {dirty && <span className="text-xs text-muted-foreground">Unsaved changes</span>}
+      <EditConflict show={conflict} onReload={reload} />
       {preview && <>
         <ToggleGroup type="single" variant="outline" size="sm" value={page} onValueChange={pickPage} className="ml-auto">
           <ToggleGroupItem value="a4">A4</ToggleGroupItem>
@@ -83,15 +91,14 @@ function Editor({ initial, id, className, preview, onSaved, onDirty }: Props & {
             <a href={`/api/resume/html?${qs}`} target="_blank" rel="noreferrer"><ExternalLinkIcon />Preview</a>
           </Button>
         )}
-        <Button size="sm" variant="outline" disabled={dirty} asChild={!dirty} title={dirty ? 'Save first' : undefined}>
-          {dirty ? <span><DownloadIcon />PDF</span> : <a href={`/api/resume/pdf?${qs}`}><DownloadIcon />PDF</a>}
-        </Button>
+        {dirty ? <Button size="sm" variant="outline" disabled title="Save first"><DownloadIcon />PDF</Button>
+          : <PdfButton href={`/api/resume/pdf?${qs}`} label="PDF" title="Your resume as saved" />}
       </>}
     </div>
   )
 
   const form = (
-    <div className="flex flex-col gap-3">
+    <div key={version} className="flex flex-col gap-3">
       <Basics r={r} edit={edit} />
       <Block title="Summary" hidden={r.summary.hidden} onHide={() => edit(d => { d.summary.hidden = !d.summary.hidden })}>
         <RichText html={r.summary.content} onChange={html => edit(d => { d.summary.content = html })} rows={5} />
@@ -110,6 +117,37 @@ function Editor({ initial, id, className, preview, onSaved, onDirty }: Props & {
       <div className="min-h-0 overflow-auto pr-1">{toolbar}<div className="pt-3">{form}</div></div>
       <Preview src={`/api/resume/html?${qs}&rev=${rev}`} stale={dirty} />
     </div>
+  )
+}
+
+// Fetches the PDF and saves it from the page: rendering takes a few seconds, the button says so, and a
+// failure shows as a toast instead of a browser download that silently does nothing.
+export function PdfButton({ href, label, title }: { href: string; label: string; title: string }) {
+  const [busy, setBusy] = useState(false)
+  const save = async (e: React.MouseEvent) => {
+    e.preventDefault()
+    if (busy) return
+    setBusy(true)
+    try {
+      const res = await fetch(href, { credentials: 'same-origin' })
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.detail ?? `HTTP ${res.status}`)
+      const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'document.pdf'
+      const url = URL.createObjectURL(await res.blob())
+      const a = Object.assign(document.createElement('a'), { href: url, download: name })
+      document.body.append(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch (err) {
+      toast(`Couldn't make the PDF: ${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Button size="sm" variant="outline" asChild title={title}>
+      <a href={href} onClick={save} aria-busy={busy}><DownloadIcon />{busy ? 'Preparing…' : label}</a>
+    </Button>
   )
 }
 
@@ -242,8 +280,7 @@ function ItemEditor({ it, first, last, set, move, remove }: {
           )}
         </div>
         {Array.isArray(it.keywords) && (
-          <Field label="Keywords (comma-separated)" value={(it.keywords as string[]).join(', ')}
-            onChange={v => set(x => { x.keywords = v.split(',').map(s => s.trim()).filter(Boolean) })} />
+          <Keywords words={it.keywords as string[]} onChange={words => set(x => { x.keywords = words })} />
         )}
         {typeof it.description === 'string' && (
           <RichText html={it.description} onChange={html => set(x => { x.description = html })} rows={6} />
@@ -251,6 +288,13 @@ function ItemEditor({ it, first, last, set, move, remove }: {
       </CollapsibleContent>
     </Collapsible>
   )
+}
+
+// Keeps what you typed (a comma, a space) while the item gets the split list.
+function Keywords({ words, onChange }: { words: string[]; onChange: (words: string[]) => void }) {
+  const [text, setText] = useState(() => words.join(', '))
+  return <Field label="Keywords (comma-separated)" value={text}
+    onChange={v => { setText(v); onChange(v.split(',').map(s => s.trim()).filter(Boolean)) }} />
 }
 
 // Keeps the original HTML until you actually change the text.

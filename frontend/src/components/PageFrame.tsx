@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useTheme } from '@/hooks/use-theme'
 import { logout, type Me } from '@/lib/auth'
-import { navigate } from '@/lib/nav'
+import { mayLeave, navigate } from '@/lib/nav'
 import { cn } from '@/lib/utils'
 
 export function PageFrame({ me, title, actions, children, className }: {
@@ -39,7 +39,7 @@ export function PageFrame({ me, title, actions, children, className }: {
               <DropdownMenuLabel>{me.name}</DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => navigate('/settings')}><SettingsIcon />Settings</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void logout(qc)}><LogOutIcon />Switch profile</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => { if (mayLeave()) void logout(qc) }}><LogOutIcon />Switch profile</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

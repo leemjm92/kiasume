@@ -7,7 +7,7 @@
 // Applied (with or without a draft) records the application and keeps a PDF of what was sent.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArchiveIcon, ArrowLeftIcon, CheckIcon, SendHorizontalIcon, ChevronDownIcon, DownloadIcon, ExternalLinkIcon, MessageSquarePlusIcon,
+  ArchiveIcon, ArrowLeftIcon, CheckIcon, SendHorizontalIcon, ChevronDownIcon, ExternalLinkIcon, MessageSquarePlusIcon,
   PlusIcon, RefreshCwIcon, SendIcon, Trash2Icon, TriangleAlertIcon, XIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -15,7 +15,7 @@ import { ExtraInfo, FileEditor, SentFiles } from '@/components/ApplicationPanel'
 import { AppliedDialog } from '@/components/AppliedDialog'
 import { EmptyHint, JobProgress } from '@/components/kit'
 import { PageFrame } from '@/components/PageFrame'
-import { ResumeEditor } from '@/components/ResumeEditor'
+import { PdfButton, ResumeEditor } from '@/components/ResumeEditor'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -26,12 +26,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { useAction, useEdits } from '@/hooks/use-edits'
 import { usePersistedOpen } from '@/hooks/use-persisted-open'
 import { useIsDesktop } from '@/hooks/use-media-query'
 import { api } from '@/lib/api'
 import type { Me } from '@/lib/auth'
 import { useJob } from '@/lib/jobs'
-import { navigate } from '@/lib/nav'
+import { navigate, useUnsaved } from '@/lib/nav'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import type { PostingDetail, ResumeChange, Review, StyleNote } from '@/lib/types'
@@ -57,11 +58,20 @@ export function ApplicationPage({ id, me }: { id: string; me: Me }) {
 
   const refresh = useCallback(() => {
     setRev(n => n + 1)
-    for (const k of ['review', 'posting', 'application', 'resume']) void qc.invalidateQueries({ queryKey: [k, id] })
+    return Promise.all(['review', 'posting', 'application', 'resume'].map(k => qc.invalidateQueries({ queryKey: [k, id] })))
   }, [qc, id])
+  const discarded = () => {  // its resume copy is gone: close the editor before anything asks for it again
+    qc.setQueryData<Review>(['review', id], r => r && { ...r, tailored: false })
+    qc.removeQueries({ queryKey: ['resume', id] })
+    void refresh()
+  }
+  // A tab stays mounted once opened, so text typed in it is still there when you come back.
+  const [tab, setTab] = useState('resume')
+  const [opened, setOpened] = useState(['resume'])
+  const panel = (value: string) => ({ value, forceMount: opened.includes(value) || undefined, className: 'data-[state=inactive]:hidden' })
   const [queued, setQueued] = useState(false)
   const draft = useJob<{ type: string }>(`draft:${id}`, item => setQueued(item.type === 'queued'), snap => {
-    refresh()
+    void refresh()
     if (snap.status === 'done') toast('Draft ready: review the resume changes and the cover letter', 'success')
   })
   // A draft started by marking the posting interested (maybe on another device): follow it here too.
@@ -70,14 +80,18 @@ export function ApplicationPage({ id, me }: { id: string; me: Me }) {
   useEffect(() => { if (running && draft.id !== running) attach(running) }, [running, draft.id, attach])
   const revise = useJob<{ type: string; reply?: string }>(`revise:${id}`, item => {
     if (item.type === 'revised' && item.reply) toast(item.reply, 'success')
-  }, refresh)
+  }, () => void refresh())
 
-  if (posting.error) return <Shell me={me}><EmptyHint icon={TriangleAlertIcon} title="Couldn’t load this posting" description={String(posting.error)} /></Shell>
+  if (posting.error && !posting.data) return <Shell me={me}><EmptyHint icon={TriangleAlertIcon} title="Couldn’t load this posting" description={String(posting.error)} /></Shell>
+  if (review.error && !review.data) return <Shell me={me}><EmptyHint icon={TriangleAlertIcon} title="Couldn’t load this application" description={String(review.error)} /></Shell>
   if (!posting.data || !review.data) return <Shell me={me}><Skeleton className="h-10 w-1/2" /><Skeleton className="h-[70vh]" /></Shell>
   const d = posting.data, r = review.data
   const drafted = d.application.includes('cover-letter.md')
   const answers = d.application.includes('answers.md') ? files.data?.['answers.md'] : ''
   const busy = draft.running || revise.running
+  if (!drafted && (tab === 'cover-letter.md' || tab === 'notes.md')) setTab('resume')  // the draft was discarded
+  const waiting = files.error ? <EmptyHint icon={TriangleAlertIcon} title="Couldn’t load the drafts" description={String(files.error)} />
+    : <Skeleton className="h-64" />
 
   return (
     <Shell me={me}>
@@ -101,7 +115,7 @@ export function ApplicationPage({ id, me }: { id: string; me: Me }) {
             }}>
             {drafted ? <><RefreshCwIcon />Redraft</> : 'Draft resume changes + cover letter'}
           </Button>
-          {(drafted || r.tailored || r.session) && <DiscardDraft id={id} r={r} busy={busy} onDone={refresh} />}
+          {(drafted || r.tailored || r.session) && <DiscardDraft id={id} r={r} busy={busy} onDone={discarded} />}
           <Button variant="outline" disabled={busy} onClick={() => setApplying(true)}>
             <SendHorizontalIcon />{d.events.some(e => e.stage === 'applied') ? 'Update applied' : 'Applied…'}
           </Button>
@@ -118,32 +132,33 @@ export function ApplicationPage({ id, me }: { id: string; me: Me }) {
 
       <AdditionalInfo d={d} />
 
-      <Tabs defaultValue="resume" className="gap-4">
-        <TabsList>
+      <Tabs value={tab} className="gap-4"
+        onValueChange={t => { setTab(t); setOpened(o => o.includes(t) ? o : [...o, t]) }}>
+        <TabsList className="max-w-full justify-start overflow-x-auto overflow-y-hidden">
           <TabsTrigger value="resume">Resume{r.changes.length > 0 && <Badge variant="secondary" className="ml-1">{r.changes.length}</Badge>}</TabsTrigger>
           <TabsTrigger value="cover-letter.md" disabled={!drafted}>Cover letter{r.proposed['cover-letter'] && <Badge variant="secondary" className="ml-1">1</Badge>}</TabsTrigger>
           <TabsTrigger value="answers">Questions{r.proposed.answers && <Badge variant="secondary" className="ml-1">1</Badge>}</TabsTrigger>
           <TabsTrigger value="notes.md" disabled={!drafted}>Notes & checks</TabsTrigger>
         </TabsList>
-        <TabsContent value="resume">
+        <TabsContent {...panel('resume')}>
           <ResumeReview id={id} company={d.company} hasLetter={d.has_letter} r={r} rev={rev} refresh={refresh} revise={revise} busy={busy} />
         </TabsContent>
-        <TabsContent value="cover-letter.md">
-          {files.data?.['cover-letter.md'] != null
+        <TabsContent {...panel('cover-letter.md')}>
+          {drafted && (files.data?.['cover-letter.md'] != null
             ? <DocReview doc="cover-letter" id={id} text={files.data['cover-letter.md']} r={r} rev={rev} refresh={refresh}
                 revise={revise} busy={busy} />
-            : <Skeleton className="h-64" />}
+            : waiting)}
         </TabsContent>
-        <TabsContent value="answers">
+        <TabsContent {...panel('answers')}>
           {answers != null
             ? <DocReview doc="answers" id={id} text={answers} r={r} rev={rev} refresh={refresh} revise={revise} busy={busy}
-                before={<Questions key={r.questions.join('\n')} id={id} r={r} revise={revise} busy={busy} hasAnswers={!!answers} />} />
-            : <Skeleton className="h-64" />}
+                before={<Questions id={id} r={r} revise={revise} busy={busy} hasAnswers={!!answers} />} />
+            : waiting}
         </TabsContent>
-        <TabsContent value="notes.md">
-          {files.data?.['notes.md'] != null
-            ? <FileEditor key={files.data['notes.md']} id={id} name="notes.md" text={files.data['notes.md']} />
-            : <Skeleton className="h-64" />}
+        <TabsContent {...panel('notes.md')}>
+          {drafted && (files.data?.['notes.md'] != null
+            ? <FileEditor id={id} name="notes.md" text={files.data['notes.md']} />
+            : waiting)}
         </TabsContent>
       </Tabs>
     </Shell>
@@ -151,7 +166,7 @@ export function ApplicationPage({ id, me }: { id: string; me: Me }) {
 }
 
 function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
-  return <PageFrame me={me} title="Application">{children}</PageFrame>
+  return <PageFrame me={me} title="Application" className="wrap-anywhere">{children}</PageFrame>
 }
 
 type Mode = 'resume' | 'all'
@@ -209,7 +224,7 @@ function AdditionalInfo({ d }: { d: PostingDetail }) {
         <ChevronDownIcon className="size-4 transition-transform group-data-[state=open]:rotate-180" />Additional information
         {!open && d.additional_info && <span className="truncate pl-2 text-xs font-normal text-muted-foreground">{d.additional_info}</span>}
       </CollapsibleTrigger>
-      <CollapsibleContent className="pt-2"><ExtraInfo key={d.additional_info} id={d.id} text={d.additional_info} /></CollapsibleContent>
+      <CollapsibleContent forceMount className="pt-2 data-[state=closed]:hidden"><ExtraInfo id={d.id} text={d.additional_info} /></CollapsibleContent>
     </Collapsible>
   )
 }
@@ -217,20 +232,30 @@ function AdditionalInfo({ d }: { d: PostingDetail }) {
 type JobLike = ReturnType<typeof useJob<{ type: string; reply?: string }>>
 
 function ResumeReview({ id, company, hasLetter, r, rev, refresh, revise, busy }: {
-  id: string; company: string | null; hasLetter: boolean; r: Review; rev: number; refresh: () => void; revise: JobLike; busy: boolean
+  id: string; company: string | null; hasLetter: boolean; r: Review; rev: number; refresh: () => Promise<unknown>; revise: JobLike; busy: boolean
 }) {
+  const qc = useQueryClient()
   const isDesktop = useIsDesktop()
   const [page, setPage] = useState<Page>(() => (localStorage.getItem('jf-resume-page') as Page | null) ?? 'a4')
   const [pick, setPick] = useState<Pick | null>(null)
   const [focus, setFocus] = useState<string | null>(null)
   const [editorDirty, setEditorDirty] = useState(false)
+  const [deciding, setDeciding] = useState<string[]>([])  // change ids on their way to the server, or 'all'
 
   async function decide(changeId: string | null, action: 'accept' | 'reject') {
     if (action === 'accept' && editorDirty) { toast('Save or undo your manual edits first'); return }
-    const res = await api<{ done: number; skipped: number }>('/api/application/change', { id, change_id: changeId, action })
-    if (res.skipped) toast(`${res.skipped} change${res.skipped === 1 ? '' : 's'} no longer apply; reject them or ask Claude`)
-    setPick(null)
-    refresh()
+    const key = changeId ?? 'all'
+    if (deciding.includes(key)) return
+    setDeciding(ks => [...ks, key])
+    try {
+      const res = await api<{ done: number; skipped: number }>('/api/application/change', { id, change_id: changeId, action })
+      if (res.skipped) toast(`${res.skipped} change${res.skipped === 1 ? '' : 's'} no longer apply; reject them or ask Claude`)
+      if (changeId) qc.setQueryData<Review>(['review', id], v => v && { ...v, changes: v.changes.filter(c => c.id !== changeId) })
+      setPick(p => (!changeId || p?.change === changeId ? null : p))
+    } catch { /* api() already toasted */ }
+    const fresh = refresh()
+    if (!changeId) await fresh
+    setDeciding(ks => ks.filter(k => k !== key))
   }
 
   const pdfHref = `/api/resume/pdf?${r.tailored ? `id=${enc(id)}&` : ''}page=${page}`
@@ -258,7 +283,7 @@ function ResumeReview({ id, company, hasLetter, r, rev, refresh, revise, busy }:
       <Viewer title="Resume with proposed changes" src={`/api/application/review/html?id=${enc(id)}&page=${page}&rev=${rev}`} pick={pick} setPick={setPick}
         focus={focus} className={isDesktop ? 'h-[calc(100vh-13rem)]' : 'h-[75vh]'}
         popover={pick && <PickPopover id={id} pick={pick} change={r.changes.find(c => c.id === pick.change)}
-          onDecide={decide} onClose={() => setPick(null)} onCommented={refresh} />} />
+          deciding={deciding} onDecide={decide} onClose={() => setPick(null)} onCommented={refresh} />} />
       <p className="text-xs text-muted-foreground">
         {company ? `PDF: your resume for ${company}` : 'PDF'} with accepted changes only; pending ones aren’t in it yet.
       </p>
@@ -267,7 +292,7 @@ function ResumeReview({ id, company, hasLetter, r, rev, refresh, revise, busy }:
 
   const side = (
     <div className="flex min-w-0 flex-col gap-3">
-      <ChangeList changes={r.changes} onDecide={decide} onFocus={setFocus} />
+      <ChangeList changes={r.changes} deciding={deciding} onDecide={decide} onFocus={setFocus} />
       <AskClaude id={id} r={r} revise={revise} busy={busy} />
       <ManualEditor id={id} tailored={r.tailored} onSaved={refresh} onDirty={setEditorDirty} />
     </div>
@@ -291,11 +316,16 @@ function Viewer({ title, src, pick, setPick, focus, popover, className }: {
   const frame = useRef<HTMLIFrameElement>(null)
   const [scale, setScale] = useState(0.7)
   const [height, setHeight] = useState(1123)
+  const measure = () => setHeight(h => frame.current?.contentDocument?.documentElement?.scrollHeight || h)
 
   useEffect(() => {
     const el = box.current
     if (!el) return
-    const ro = new ResizeObserver(() => setScale(Math.min(1.15, (el.clientWidth - 2) / 794)))
+    const ro = new ResizeObserver(() => {
+      if (!el.clientWidth) return  // in a tab that isn't showing
+      setScale(Math.min(1.15, (el.clientWidth - 2) / 794))
+      measure()  // the page may have loaded while hidden
+    })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
@@ -328,25 +358,31 @@ function Viewer({ title, src, pick, setPick, focus, popover, className }: {
       <div className="relative" style={{ width: 794 * scale, height: height * scale }}>
         <iframe ref={frame} title={title} src={src} className="origin-top-left border-0 bg-white"
           style={{ width: 794, height, transform: `scale(${scale})` }}
-          onLoad={e => { setHeight(e.currentTarget.contentDocument?.documentElement.scrollHeight ?? 1123); setPick(null) }} />
+          onLoad={() => {
+            measure()
+            if (!box.current?.querySelector('textarea')?.value.trim()) setPick(null)  // keep a comment being typed
+          }} />
         {pick && <div className="absolute z-10 w-80" style={{ left, top: pick.y * scale + 6 }}>{popover}</div>}
       </div>
     </div>
   )
 }
 
-function PickPopover({ id, pick, change, onDecide, onClose, onCommented }: {
-  id: string; pick: Pick; change?: ResumeChange; onDecide?: (id: string, a: 'accept' | 'reject') => Promise<void>
+function PickPopover({ id, pick, change, deciding = [], onDecide, onClose, onCommented }: {
+  id: string; pick: Pick; change?: ResumeChange; deciding?: string[]; onDecide?: (id: string, a: 'accept' | 'reject') => Promise<void>
   onClose: () => void; onCommented: () => void
 }) {
   const [text, setText] = useState('')
-  async function add() {
+  const [adding, run] = useAction()
+  useUnsaved(!!text.trim())
+  const inFlight = !!change && (deciding.includes(change.id) || deciding.includes('all'))
+  const add = () => run(async () => {
     if (!text.trim()) return
     await api('/api/application/comment', { id, ref: pick.ref, quote: pick.quote, text })
     toast('Comment added; send it to Claude when you’re ready', 'success')
     onClose()
     onCommented()
-  }
+  })
   return (
     <div className="flex flex-col gap-2 rounded-xl border bg-popover p-3 text-sm text-popover-foreground shadow-lg"
       onKeyDown={e => { if (e.key === 'Escape') onClose() }}>
@@ -358,14 +394,14 @@ function PickPopover({ id, pick, change, onDecide, onClose, onCommented }: {
         <div className="flex flex-col gap-1.5 rounded-lg bg-muted/60 p-2">
           <p className="text-xs">{change.why}</p>
           <div className="flex gap-2">
-            <Button size="sm" disabled={!change.applies} onClick={() => void onDecide(change.id, 'accept')}><CheckIcon />Accept</Button>
-            <Button size="sm" variant="outline" onClick={() => void onDecide(change.id, 'reject')}><XIcon />Reject</Button>
+            <Button size="sm" disabled={!change.applies || inFlight} onClick={() => void onDecide(change.id, 'accept')}><CheckIcon />Accept</Button>
+            <Button size="sm" variant="outline" disabled={inFlight} onClick={() => void onDecide(change.id, 'reject')}><XIcon />Reject</Button>
           </div>
         </div>
       )}
-      <Textarea autoFocus={!change} value={text} onChange={e => setText(e.target.value)} rows={2} placeholder="Comment for Claude…"
+      <Textarea autoFocus={!change} aria-label="Comment for Claude" value={text} onChange={e => setText(e.target.value)} rows={2} placeholder="Comment for Claude…"
         onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void add() }} className="text-base md:text-sm" />
-      <div><Button size="sm" variant="outline" disabled={!text.trim()} onClick={() => void add()}><MessageSquarePlusIcon />Add comment</Button></div>
+      <div><Button size="sm" variant="outline" disabled={!text.trim() || adding} onClick={() => void add()}><MessageSquarePlusIcon />Add comment</Button></div>
     </div>
   )
 }
@@ -375,19 +411,20 @@ function PickPopover({ id, pick, change, onDecide, onClose, onCommented }: {
 // any paragraph or highlighted text to comment on. Comments join the resume's in Ask Claude, so one
 // send revises everything. `before` goes above Ask Claude (the questions). Edit by hand below.
 function DocReview({ doc, id, text, r, rev, refresh, revise, busy, before }: {
-  doc: Doc; id: string; text: string; r: Review; rev: number; refresh: () => void; revise: JobLike; busy: boolean
+  doc: Doc; id: string; text: string; r: Review; rev: number; refresh: () => Promise<unknown>; revise: JobLike; busy: boolean
   before?: React.ReactNode
 }) {
   const isDesktop = useIsDesktop()
   const [pick, setPick] = useState<Pick | null>(null)
   const [editing, setEditing] = usePersistedOpen(`jf-${doc}-editor-open`, false)
   const { title, name } = DOC_TEXT[doc], proposed = r.proposed[doc]
+  const [deciding, run] = useAction()
 
-  async function decide(action: 'accept' | 'reject') {
+  const decide = (action: 'accept' | 'reject') => run(async () => {
     await api('/api/application/doc', { id, doc, action })
     toast(action === 'accept' ? `${title} updated` : `Proposed ${name} rejected`, 'success')
-    refresh()
-  }
+    await refresh()
+  })
 
   const viewer = (
     <div className="flex min-h-0 flex-col gap-2">
@@ -398,8 +435,8 @@ function DocReview({ doc, id, text, r, rev, refresh, revise, busy, before }: {
         </span>
         <div className="ml-auto flex gap-1.5">
           {proposed && <>
-            <Button size="sm" onClick={() => void decide('accept')}><CheckIcon />Accept changes</Button>
-            <Button size="sm" variant="outline" onClick={() => void decide('reject')}><XIcon />Reject</Button>
+            <Button size="sm" disabled={deciding} onClick={() => void decide('accept')}><CheckIcon />Accept changes</Button>
+            <Button size="sm" variant="outline" disabled={deciding} onClick={() => void decide('reject')}><XIcon />Reject</Button>
           </>}
           {doc === 'cover-letter' && text.trim() && (
             <PdfButton href={`/api/application/letter.pdf?id=${enc(id)}`} label="PDF"
@@ -435,8 +472,8 @@ function DocReview({ doc, id, text, r, rev, refresh, revise, busy, before }: {
           <ChevronDownIcon className="size-4 transition-transform group-data-[state=open]:rotate-180" />Edit by hand
           {proposed && <span className="pl-1 text-xs font-normal text-muted-foreground">the current {name}, without the proposed changes</span>}
         </CollapsibleTrigger>
-        <CollapsibleContent className="pt-2">
-          <FileEditor key={text} id={id} name={`${doc}.md`} text={text} onSaved={refresh} />
+        <CollapsibleContent forceMount className="pt-2 data-[state=closed]:hidden">
+          <FileEditor id={id} name={`${doc}.md`} text={text} onSaved={refresh} />
         </CollapsibleContent>
       </Collapsible>
     </div>
@@ -451,18 +488,24 @@ function DocReview({ doc, id, text, r, rev, refresh, revise, busy, before }: {
   )
 }
 
+const sameQuestions = (a: string[], b: string[]) => {
+  const text = (qs: string[]) => qs.map(q => q.trim()).filter(Boolean).join('\n')
+  return text(a) === text(b)
+}
+
 // The application form's questions, one per box; a limit stated in a question ("max 200 words") is
 // kept to. Answer with Claude saves them and asks the drafting session for the answers.
 function Questions({ id, r, revise, busy, hasAnswers }: {
   id: string; r: Review; revise: JobLike; busy: boolean; hasAnswers: boolean
 }) {
   const qc = useQueryClient()
-  const [qs, setQs] = useState(r.questions.length ? r.questions : [''])
-  const saved = r.questions.join('\n'), dirty = qs.filter(q => q.trim()).join('\n') !== saved
+  const { value: qs, setValue: setQs, dirty, saved } = useEdits(r.questions.length ? r.questions : [''], sameQuestions)
+  const [working, run] = useAction()
   const set = (i: number, v: string) => setQs(qs.map((q, j) => (j === i ? v : q)))
 
   async function save() {
     await api('/api/application/questions', { id, questions: qs })
+    saved(qs)
     await qc.invalidateQueries({ queryKey: ['review', id] })
   }
   async function answer() {
@@ -478,7 +521,7 @@ function Questions({ id, r, revise, busy, hasAnswers }: {
       {qs.map((q, i) => (
         <div key={i} className="flex items-start gap-1.5">
           <span className="tabular pt-2 text-xs text-muted-foreground">{i + 1}.</span>
-          <Textarea value={q} onChange={e => set(i, e.target.value)} rows={2} className="min-h-0 text-base md:text-sm"
+          <Textarea value={q} onChange={e => set(i, e.target.value)} rows={2} className="min-h-0 text-base md:text-sm" aria-label={`Question ${i + 1}`}
             placeholder="e.g. Why do you want to join us? (max 150 words)" />
           <Button size="icon-sm" variant="ghost" aria-label="Remove question" disabled={qs.length === 1 && !q}
             onClick={() => setQs(qs.length === 1 ? [''] : qs.filter((_, j) => j !== i))}><Trash2Icon /></Button>
@@ -486,8 +529,8 @@ function Questions({ id, r, revise, busy, hasAnswers }: {
       ))}
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="outline" onClick={() => setQs([...qs, ''])}><PlusIcon />Add question</Button>
-        {dirty && <Button size="sm" variant="outline" onClick={() => void save().then(() => toast('Questions saved', 'success'))}>Save</Button>}
-        <Button size="sm" className="ml-auto" disabled={busy || !qs.some(q => q.trim())} onClick={() => void answer()}>
+        {dirty && <Button size="sm" variant="outline" disabled={working} onClick={() => void run(() => save().then(() => toast('Questions saved', 'success')))}>Save</Button>}
+        <Button size="sm" className="ml-auto" disabled={busy || working || !qs.some(q => q.trim())} onClick={() => void run(answer)}>
           <SendIcon />{hasAnswers ? 'Answer again' : 'Answer with Claude'}
         </Button>
       </div>
@@ -495,16 +538,16 @@ function Questions({ id, r, revise, busy, hasAnswers }: {
   )
 }
 
-function ChangeList({ changes, onDecide, onFocus }: {
-  changes: ResumeChange[]; onDecide: (id: string | null, a: 'accept' | 'reject') => Promise<void>; onFocus: (id: string) => void
+function ChangeList({ changes, deciding, onDecide, onFocus }: {
+  changes: ResumeChange[]; deciding: string[]; onDecide: (id: string | null, a: 'accept' | 'reject') => Promise<void>; onFocus: (id: string) => void
 }) {
   return (
     <section className="flex flex-col gap-2 rounded-xl border p-3">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-medium">Proposed changes{changes.length > 0 && <span className="tabular text-muted-foreground"> · {changes.length}</span>}</h3>
         {changes.length > 0 && <div className="ml-auto flex gap-1.5">
-          <Button size="sm" onClick={() => void onDecide(null, 'accept')}><CheckIcon />Accept all</Button>
-          <Button size="sm" variant="outline" onClick={() => { if (confirm('Reject every pending change?')) void onDecide(null, 'reject') }}>Reject all</Button>
+          <Button size="sm" disabled={deciding.length > 0} onClick={() => void onDecide(null, 'accept')}><CheckIcon />Accept all</Button>
+          <Button size="sm" variant="outline" disabled={deciding.length > 0} onClick={() => { if (confirm('Reject every pending change?')) void onDecide(null, 'reject') }}>Reject all</Button>
         </div>}
       </div>
       {!changes.length && <p className="text-xs text-muted-foreground">Nothing to review. Draft, or ask Claude for changes below.</p>}
@@ -514,9 +557,9 @@ function ChangeList({ changes, onDecide, onFocus }: {
           <div className="flex items-center gap-1.5">
             <span className="min-w-0 flex-1 truncate text-xs font-medium">{c.label}</span>
             {c.risk === 'stretch' && <Badge variant="outline" className="border-amber-500/50 text-amber-700 dark:text-amber-400">stretch</Badge>}
-            <Button size="icon-sm" variant="ghost" aria-label="Accept" disabled={!c.applies}
+            <Button size="icon-sm" variant="ghost" aria-label="Accept" disabled={!c.applies || deciding.includes(c.id) || deciding.includes('all')}
               onClick={e => { e.stopPropagation(); void onDecide(c.id, 'accept') }}><CheckIcon /></Button>
-            <Button size="icon-sm" variant="ghost" aria-label="Reject"
+            <Button size="icon-sm" variant="ghost" aria-label="Reject" disabled={deciding.includes(c.id) || deciding.includes('all')}
               onClick={e => { e.stopPropagation(); void onDecide(c.id, 'reject') }}><XIcon /></Button>
           </div>
           <ChangeText c={c} />
@@ -528,37 +571,6 @@ function ChangeList({ changes, onDecide, onFocus }: {
         </div>
       ))}
     </section>
-  )
-}
-
-// Fetches the PDF and saves it from the page: rendering takes a few seconds, the button says so, and a
-// failure shows as a toast instead of a browser download that silently does nothing.
-function PdfButton({ href, label, title }: { href: string; label: string; title: string }) {
-  const [busy, setBusy] = useState(false)
-  const save = async (e: React.MouseEvent) => {
-    e.preventDefault()
-    if (busy) return
-    setBusy(true)
-    try {
-      const res = await fetch(href, { credentials: 'same-origin' })
-      if (!res.ok) throw new Error((await res.json().catch(() => null))?.detail ?? `HTTP ${res.status}`)
-      const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'document.pdf'
-      const url = URL.createObjectURL(await res.blob())
-      const a = Object.assign(document.createElement('a'), { href: url, download: name })
-      document.body.append(a)
-      a.click()
-      a.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    } catch (err) {
-      toast(`Couldn't make the PDF: ${err instanceof Error ? err.message : String(err)}`)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Button size="sm" variant="outline" asChild title={title}>
-      <a href={href} onClick={save} aria-busy={busy}><DownloadIcon />{busy ? 'Preparing…' : label}</a>
-    </Button>
   )
 }
 
@@ -579,13 +591,16 @@ function ChangeText({ c }: { c: ResumeChange }) {
 function AskClaude({ id, r, revise, busy }: { id: string; r: Review; revise: JobLike; busy: boolean }) {
   const qc = useQueryClient()
   const [instruction, setInstruction] = useState('')
+  useUnsaved(!!instruction.trim())
   const [history, setHistory] = usePersistedOpen('jf-history-open', false)
   const canSend = (r.comments.length > 0 || instruction.trim().length > 0) && !busy
 
-  async function remove(commentId: string) {
+  const [removing, run] = useAction()
+
+  const remove = (commentId: string) => run(async () => {
     await api('/api/application/comment/delete', { id, comment_id: commentId })
-    void qc.invalidateQueries({ queryKey: ['review', id] })
-  }
+    await qc.invalidateQueries({ queryKey: ['review', id] })
+  })
   function send() {
     revise.start('/api/revise', { id, instruction }).then(() => setInstruction('')).catch(() => {})
   }
@@ -604,10 +619,10 @@ function AskClaude({ id, r, revise, busy }: { id: string; r: Review; revise: Job
             {c.quote && <p className="line-clamp-2 text-muted-foreground">{c.ref && `${refText(c.ref)} · `}“{c.quote}”</p>}
             <p>{c.text}</p>
           </div>
-          <Button size="icon-sm" variant="ghost" aria-label="Delete comment" onClick={() => void remove(c.id)}><Trash2Icon /></Button>
+          <Button size="icon-sm" variant="ghost" aria-label="Delete comment" disabled={removing} onClick={() => void remove(c.id)}><Trash2Icon /></Button>
         </div>
       ))}
-      <Textarea value={instruction} onChange={e => setInstruction(e.target.value)} rows={2} className="text-base md:text-sm"
+      <Textarea aria-label="Instruction for Claude" value={instruction} onChange={e => setInstruction(e.target.value)} rows={2} className="text-base md:text-sm"
         placeholder="Anything else? e.g. “shorter summary”, “lead with the agent work”, “rewrite the letter’s opening”"
         onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && canSend) send() }} />
       <div className="flex items-center gap-2">
@@ -652,18 +667,20 @@ const SCOPE_TEXT: Record<StyleNote['scope'], string> = {
 function StyleSuggestion({ id, n }: { id: string; n: StyleNote }) {
   const qc = useQueryClient()
   const [note, setNote] = useState(n.note)
-  async function act(action: 'accept' | 'dismiss') {
+  useUnsaved(note !== n.note)
+  const [acting, run] = useAction()
+  const act = (action: 'accept' | 'dismiss') => run(async () => {
     await api('/api/application/style-note', { id, note_id: n.id, action, note })
     if (action === 'accept') toast('Added to your writing style', 'success')
-    void qc.invalidateQueries({ queryKey: ['review', id] })
-  }
+    await qc.invalidateQueries({ queryKey: ['review', id] })
+  })
   return (
     <div className="flex flex-col gap-1.5 rounded-md bg-muted/50 p-2">
       <span className="text-[0.7rem] text-muted-foreground">{SCOPE_TEXT[n.scope]}</span>
-      <Textarea value={note} onChange={e => setNote(e.target.value)} rows={2} className="min-h-0 bg-background text-base md:text-xs" />
+      <Textarea aria-label="Writing style note" value={note} onChange={e => setNote(e.target.value)} rows={2} className="min-h-0 bg-background text-base md:text-xs" />
       <div className="flex gap-1.5">
-        <Button size="sm" variant="outline" disabled={!note.trim()} onClick={() => void act('accept')}><CheckIcon />Add to writing style</Button>
-        <Button size="sm" variant="ghost" onClick={() => void act('dismiss')}><XIcon />Dismiss</Button>
+        <Button size="sm" variant="outline" disabled={!note.trim() || acting} onClick={() => void act('accept')}><CheckIcon />Add to writing style</Button>
+        <Button size="sm" variant="ghost" disabled={acting} onClick={() => void act('dismiss')}><XIcon />Dismiss</Button>
       </div>
     </div>
   )
@@ -674,22 +691,23 @@ function ManualEditor({ id, tailored, onSaved, onDirty }: {
 }) {
   const qc = useQueryClient()
   const [open, setOpen] = usePersistedOpen('jf-manual-editor-open', true)
-  async function start() {
-    await api('/api/resume/tailor', { id })
-    void qc.invalidateQueries({ queryKey: ['review', id] })
-    void qc.invalidateQueries({ queryKey: ['posting', id] })
-  }
+  const [starting, run] = useAction()
+  const start = () => run(async () => {
+    try { await api('/api/resume/tailor', { id }) } finally {
+      await Promise.all(['review', 'posting'].map(k => qc.invalidateQueries({ queryKey: [k, id] })))
+    }
+  })
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="rounded-xl border p-3">
       <CollapsibleTrigger className="group flex w-full flex-wrap items-center gap-1 text-left text-sm font-medium">
         <ChevronDownIcon className="size-4 transition-transform group-data-[state=open]:rotate-180" />Edit by hand
         <span className="pl-1 text-xs font-normal text-muted-foreground">this posting’s copy; your master resume is unchanged</span>
       </CollapsibleTrigger>
-      <CollapsibleContent className="pt-2">
+      <CollapsibleContent forceMount className="pt-2 data-[state=closed]:hidden">
         {tailored ? <ResumeEditor id={id} preview={false} onSaved={onSaved} onDirty={onDirty} />
           : <div className="flex flex-col items-start gap-2 text-xs text-muted-foreground">
               <p>This posting uses your master resume until you accept a change or start a copy.</p>
-              <Button size="sm" variant="outline" onClick={() => void start()}>Start a copy for this posting</Button>
+              <Button size="sm" variant="outline" disabled={starting} onClick={() => void start()}>Start a copy for this posting</Button>
             </div>}
       </CollapsibleContent>
     </Collapsible>
