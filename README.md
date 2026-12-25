@@ -255,8 +255,12 @@ starts it.
   only, not in CI; what it checks is in `e2e/bombadil/kiasume.bombadil.ts`.
 - Frontend dev: `cd frontend && npm run dev` proxies `/api` to a running `kiasume ui`.
 - Checks: CI runs the tests and installers on Linux and Windows. On a Mac, `git config core.hooksPath
-  .githooks` once, and each `git push` first runs `scripts/check.sh` (tests and the frontend build)
-  on the commits it sends, in a temporary worktree; `git push --no-verify` skips it.
+  .githooks` once, and each `git push` first runs `scripts/check.sh` on the commits it sends, in a
+  temporary worktree: the installer, the tests and the frontend build, then the background jobs
+  installed, restarted and removed through launchd, as CI does elsewhere. That step needs port
+  18780; if one of your own always-on agents holds it, `git config kiasume.check.pause <its launchd
+  label>` and the check stops it for that step and starts it again after. It won't run if Kiasumé's
+  background jobs are really installed on that Mac. `git push --no-verify` skips the check.
 
 **Browser extension.** `extension/` is a Chrome extension that does Add posting from the page
 you are looking at, LinkedIn included. Load it once: `chrome://extensions` → Developer mode →
