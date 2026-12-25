@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# On a Mac, check each commit being pushed with scripts/check.sh before it leaves: CI runs on Linux
-# and Windows only (GitHub's macOS runners kept getting cancelled before they started).
+# On a Mac, check each commit being pushed with scripts/check.sh before it leaves: the installer, the
+# tests, the frontend build and the background jobs (launchd). CI runs on Linux and Windows only
+# (GitHub's macOS runners kept getting cancelled before they started).
 # Enable once per clone: git config core.hooksPath .githooks
 # Skip once: git push --no-verify
 set -euo pipefail
@@ -20,7 +21,7 @@ done
 for sha in $(printf '%s\n' "${shas[@]}" | sort -u); do
   tree=$(git rev-parse "$sha^{tree}")
   if grep -qx "$tree" "$passed"; then echo "pre-push: ${sha:0:7} already passed on macOS"; continue; fi
-  echo "pre-push: checking ${sha:0:7} on macOS (about 2 minutes; skip with git push --no-verify)"
+  echo "pre-push: checking ${sha:0:7} on macOS (installer, tests, launchd: about 3 minutes; skip with git push --no-verify)"
   if ! "$root/scripts/check.sh" "$sha"; then
     echo "pre-push: ${sha:0:7} failed the macOS check; not pushing." >&2
     exit 1

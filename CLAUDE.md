@@ -80,7 +80,7 @@ Later changes to someone's profile or search terms go through Settings in the UI
   `pathlib`, and OS-specific behaviour lives in `schedule.py` / `resume._chrome()`.
 - Tests: `uv run pytest -q`. Frontend: `cd frontend && npm run build`. CI (`.github/workflows/ci.yml`)
   runs the tests, both installers and the background jobs on Linux and Windows. macOS is checked
-  locally: `scripts/check.sh` (tests and build), run on each push by `.githooks/pre-push` once a
-  clone has `git config core.hooksPath .githooks`. Keep
+  locally: `scripts/check.sh <commit>` (installer, tests, build, launchd jobs), run on each push by
+  `.githooks/pre-push` once a clone has `git config core.hooksPath .githooks`. Keep
   `install.sh` / `install.ps1` in step with setup changes. A `v*` tag publishes a release with
   the prebuilt UI (`release.yml`); `install.ps1` stays ASCII (Windows PowerShell 5.1 reads it as ANSI).
