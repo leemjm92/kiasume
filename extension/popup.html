@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+  <script src="extract.js"></script>
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <strong>Add to Kiasumé</strong>
+    <button id="gear" class="link" title="Server settings">Settings</button>
+  </header>
+
+  <section id="settings" hidden>
+    <label>Kiasumé address <input id="server" type="url" placeholder="http://127.0.0.1:18780"></label>
+    <label>Token (only if you started it with --token) <input id="token" type="password" autocomplete="off"></label>
+    <label>Capture shortcut (on LinkedIn jobs pages)
+      <span class="keyrow"><input id="shortcut" readonly placeholder="Click, then press the keys">
+        <button id="shortcut-reset" class="link" type="button">Reset</button></span></label>
+    <p class="hint">Needs Ctrl, Option/Alt or Cmd plus a key. Esc cancels. The popup's own shortcut is set at chrome://extensions/shortcuts.</p>
+    <div class="row"><button id="save">Save</button></div>
+  </section>
+
+  <section id="captured">
+    <p id="capcount" class="hint"></p>
+    <p id="lastmiss" class="hint" hidden><span id="lastmiss-text"></span>
+      <button id="lastmiss-copy" class="link" type="button">Copy details</button></p>
+    <div class="row">
+      <button id="clear" class="link" hidden>Clear</button>
+      <button id="export" disabled>Export zip</button>
+    </div>
+  </section>
+
+  <p id="message" role="status"></p>
+
+  <div class="row"><button id="addtab" class="link" hidden>Send this tab to Kiasumé now (add and rank)…</button></div>
+
+  <form id="form" hidden>
+    <label>Title <input id="title" required></label>
+    <label>Company <input id="company"></label>
+    <label>Link <input id="url" type="url"></label>
+    <label>Posting text <span id="count" class="hint"></span>
+      <textarea id="text" rows="9"></textarea></label>
+    <p class="hint">Wrong text? Select the posting on the page and open this again.</p>
+    <div class="row"><button id="add" type="submit">Add and rank</button></div>
+  </form>
+
+  <section id="done" hidden>
+    <div class="row"><button id="open">Open in Kiasumé</button></div>
+  </section>
+</body>
+</html>

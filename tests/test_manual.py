@@ -99,6 +99,20 @@ def test_pasted_text_only_and_dedupe_returns_the_existing_posting(tmp_path):
     assert out["id"] == "careers_gov:7" and out["existing"] and row["status"] == "new" and BODY.strip() in row["description"]
 
 
+def test_browser_extension_sends_the_page_and_the_link_is_never_fetched(tmp_path):
+    store = Store(tmp_path / "jobs.db")
+    seen: list[str] = []
+    url = "https://www.linkedin.com/jobs/search/?currentJobId=4012345678&keywords=ai"
+    out = manual.add_posting({}, store, "admin", url, "Title: Agent Engineer\nCompany: Beta Labs\n\n" + BODY,
+                             call=Calls(), client=client_for({}, seen=seen), fetch_link=False)
+    row = store.get(out["id"], "admin")
+    assert seen == [] and not out["existing"]
+    assert row["url"] == "https://www.linkedin.com/jobs/view/4012345678"
+    assert json.loads(row["meta"])["via"] == "browser"
+    with pytest.raises(manual.ManualError, match="no posting text"):
+        manual.add_posting({}, store, "admin", "https://jobs.beta.io/9", "", call=Calls(), fetch_link=False)
+
+
 def test_robots_and_login_walls_ask_for_the_text(tmp_path):
     store = Store(tmp_path / "jobs.db")
     calls = Calls()

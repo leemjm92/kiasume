@@ -1,15 +1,17 @@
 // Add a posting by hand: paste a link, the posting's text, or both. The server fetches the link politely,
 // Claude reads it into a posting, and it is ranked for you; if the posting is already stored (from any
 // source) that one opens instead. A link that can't be read (LinkedIn when logged out, a login wall)
-// comes back asking for the text.
+// comes back asking for the text. Below that, ImportCapture takes the browser extension's zip export.
 import { useQueryClient } from '@tanstack/react-query'
 import { PlusIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { ImportCapture } from '@/components/ImportCapture'
 import { JobProgress } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { useImport } from '@/lib/capture'
 import { useJob } from '@/lib/jobs'
 import { toast } from '@/lib/toast'
 
@@ -43,6 +45,7 @@ export function AddPosting({ onOpen }: { onOpen: (id: string) => void }) {
     setText('')
   })
 
+  const imp = useImport(open)
   const ready = (url.trim() || text.trim()) && !job.running
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -67,6 +70,7 @@ export function AddPosting({ onOpen }: { onOpen: (id: string) => void }) {
           </div>
           <JobProgress job={job} label={step || 'Working'} />
           {job.status === 'error' && job.error && <p className="text-sm text-fail" role="alert">{job.error}</p>}
+          <ImportCapture imp={imp} />
         </div>
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={() => setOpen(false)} className="h-11 sm:h-9">Close</Button>

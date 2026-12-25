@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Kiasumé: add this posting",
+  "version": "0.3.0",
+  "description": "Send the job posting in this tab (LinkedIn or any site) to your local Kiasumé, and keep the LinkedIn jobs you open for a zip export.",
+  "action": { "default_popup": "popup.html", "default_title": "Add this posting to Kiasumé" },
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{
+    "matches": ["https://www.linkedin.com/*"],
+    "js": ["extract.js", "capture.js"],
+    "run_at": "document_idle"
+  }],
+  "permissions": ["activeTab", "scripting", "storage", "unlimitedStorage"],
+  "host_permissions": ["http://127.0.0.1:18780/*", "http://localhost:18780/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "commands": {
+    "_execute_action": { "suggested_key": { "default": "Alt+Shift+J" } }
+  }
+}

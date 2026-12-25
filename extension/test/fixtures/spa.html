@@ -1,0 +1,33 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Backend Engineer (Data) | Northwind Analytics | LinkedIn</title></head>
+<body><header class="global-nav">Home My Network Jobs Messaging</header>
+<main class="scaffold-layout__main">
+ <div class="jobs-search-results-list"><ul><li><a href="/jobs/view/4000000006/">Backend Engineer (Data)</a></li><li><a href="/jobs/view/4000000099/">Some Other Job</a></li></ul></div>
+ <div class="jobs-search__job-details--container"><div class="jobs-details">
+  <div class="job-details-jobs-unified-top-card__container--two-pane">
+   <div class="job-details-jobs-unified-top-card__company-name"><a href="/company/northwind-analytics/life/">Northwind Analytics</a></div>
+   <div class="job-details-jobs-unified-top-card__job-title"><h1><a href="/jobs/view/4000000006/">Backend Engineer (Data)</a></h1></div>
+   <div class="job-details-jobs-unified-top-card__primary-description-container"><span>Singapore · 3 days ago · 41 applicants</span></div>
+   <div class="job-details-fit-level-preferences"><button><span>Hybrid</span></button><button><span>Full-time</span></button></div>
+   <div class="job-details-jobs-unified-top-card__job-insight"><span>Medium-sized company · 201-500 employees</span></div>
+  </div>
+  <div class="jobs-box--fadein jobs-box--full-width"><div class="salary-main-rail__data-container"><h2>Pay found in job post</h2><p>SGD 7,000 - 9,500 per month</p></div></div>
+  <div class="job-details-module"><div class="job-details-how-you-match__skills-section"><h2>Skills</h2><p>Python, PostgreSQL, Kafka, +5 more</p></div></div>
+  <article class="jobs-description__container"><div class="jobs-description__content jobs-description-content">
+   <div class="jobs-box__html-content jobs-description-content__text--stretch" id="job-details">
+    <h2 class="text-heading-large">About the job</h2><div class="mt4"><div dir="ltr"><p>Northwind Analytics is hiring a backend engineer to build the ingestion services behind our fictional freight dashboards.</p><p><strong>What you will do</strong></p><ul><li>Design and run Python services on Postgres</li><li>Own the event pipeline from queue to warehouse</li><li>Pair with analysts on data quality</li></ul><p><strong>What you bring</strong></p><ul><li>Four years of backend work</li><li>Comfort with SQL and on-call</li></ul></div></div>
+   </div>
+   <button class="jobs-description__footer-button" aria-label="Click to see less description">See less</button>
+  </div></article>
+  <div class="hirer-card__container"><h2>Meet the hiring team</h2><p>Dana Example · Engineering Manager</p></div>
+  <section class="jobs-company__box"><h2>About the company</h2><p>Northwind Analytics makes pretend freight dashboards. 8,000 followers.</p></section>
+ </div></div>
+</main><script>
+setTimeout(() => {
+  history.pushState({}, '', location.pathname + '?currentJobId=4000000007&fx=spa')
+  setTimeout(() => {
+    document.querySelector('.job-details-jobs-unified-top-card__job-title').innerHTML = '<h1><a href="/jobs/view/4000000007/">Data Quality Analyst</a></h1>'
+    document.querySelector('#job-details .mt4').innerHTML = '<p>SECOND-JOB: Northwind Analytics also needs a data quality analyst to write checks for every table the pipeline lands, triage broken loads each morning, and explain anomalies to the people who read the dashboards. You know SQL well and like finding out why a number moved.</p>'
+    document.title = 'Data Quality Analyst | Northwind Analytics | LinkedIn'
+  }, 700)
+}, 2500)
+</script></body></html>
